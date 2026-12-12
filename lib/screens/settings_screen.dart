@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../config/api_config.dart';
 import '../config/app_theme.dart';
+import '../config/supabase_config.dart';
 import '../core/l10n/app_localizations.dart';
 import '../core/utils/currency_formatter.dart';
 import '../core/utils/date_formatter.dart';
@@ -369,6 +370,7 @@ class SettingsScreen extends StatelessWidget {
               selected: selected,
               onTap: () {
                 provider.setCurrency(c);
+                SessionHelper.syncCurrencyPreference(context, c.code);
                 Navigator.pop(sheetCtx);
               },
             );
@@ -566,7 +568,9 @@ class _CloudCredentialsDialogState extends State<_CloudCredentialsDialog> {
               textDirection: TextDirection.ltr,
               decoration: InputDecoration(
                 labelText: l10n.supabaseUrlLabel,
-                hintText: 'https://xxxx.supabase.co',
+                hintText: SupabaseConfig.url.isNotEmpty
+                    ? SupabaseConfig.url
+                    : 'https://xxxx.supabase.co',
               ),
             ),
             const SizedBox(height: 12),
@@ -576,7 +580,7 @@ class _CloudCredentialsDialogState extends State<_CloudCredentialsDialog> {
               textDirection: TextDirection.ltr,
               decoration: InputDecoration(
                 labelText: l10n.supabaseKeyLabel,
-                hintText: 'eyJhbGciOi...',
+                hintText: 'sb_publishable_...',
               ),
             ),
           ],

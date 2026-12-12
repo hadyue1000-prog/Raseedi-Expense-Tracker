@@ -3,13 +3,29 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// إعدادات الاتصال بسحابة Supabase.
 ///
 /// الأولوية:
-/// 1. القيم المُدخَلة في شاشة الإعدادات (للتجربة السريعة دون إعادة بناء).
-/// 2. القيم المُمرَّرة عبر `--dart-define=SUPABASE_URL=...` و`--dart-define=SUPABASE_ANON_KEY=...`.
+/// 1. القيم المُدخَلة في شاشة الإعدادات (للتجربة أو التخصيص دون إعادة بناء).
+/// 2. القيم المُمرَّرة عبر `--dart-define=SUPABASE_URL=...`
+///    و`--dart-define=SUPABASE_PUBLISHABLE_KEY=...` (أو `SUPABASE_ANON_KEY`).
+/// 3. إعدادات مشروع رصيدي السحابي الافتراضية (المفتاح العام Publishable محمي بـ RLS).
 class SupabaseConfig {
   SupabaseConfig._();
 
-  static const String _envUrl = String.fromEnvironment('SUPABASE_URL');
-  static const String _envAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
+  static const String defaultProjectUrl =
+      'https://yhzchnaaktpfidjqxnhm.supabase.co';
+  static const String defaultPublishableKey =
+      'sb_publishable_id1d_MO4tOLr_H71RbgiEw_fnR6iDZt';
+
+  static const String _envUrl = String.fromEnvironment(
+    'SUPABASE_URL',
+    defaultValue: defaultProjectUrl,
+  );
+  static const String _envPublishableKey = String.fromEnvironment(
+    'SUPABASE_PUBLISHABLE_KEY',
+  );
+  static const String _envAnonKey = String.fromEnvironment(
+    'SUPABASE_ANON_KEY',
+    defaultValue: defaultPublishableKey,
+  );
 
   static String _runtimeUrl = '';
   static String _runtimeAnonKey = '';
@@ -19,8 +35,11 @@ class SupabaseConfig {
   static String get url =>
       _runtimeUrl.isNotEmpty ? _runtimeUrl : _envUrl.trim();
 
-  static String get anonKey =>
-      _runtimeAnonKey.isNotEmpty ? _runtimeAnonKey : _envAnonKey.trim();
+  static String get anonKey {
+    if (_runtimeAnonKey.isNotEmpty) return _runtimeAnonKey;
+    if (_envPublishableKey.trim().isNotEmpty) return _envPublishableKey.trim();
+    return _envAnonKey.trim();
+  }
 
   static bool get isConfigured {
     final u = url;

@@ -255,17 +255,20 @@ class SupabaseCloudSyncService implements CloudSyncService {
   Future<void> upsertTransaction(String userId, TransactionModel tx) async {
     final client = _client;
     if (client == null) return;
-    await client.from('transactions').upsert({
-      'id': tx.id,
-      'user_id': userId,
-      'title': tx.title,
-      'amount': tx.amount,
-      'category': tx.category,
-      'note': tx.note,
-      'type': tx.type.name,
-      'date': tx.date.toIso8601String(),
-      'updated_at': DateTime.now().toIso8601String(),
-    });
+    await client.from('transactions').upsert(
+      {
+        'id': tx.id,
+        'user_id': userId,
+        'title': tx.title,
+        'amount': tx.amount,
+        'category': tx.category,
+        'note': tx.note,
+        'type': tx.type.name,
+        'date': tx.date.toIso8601String(),
+        'updated_at': DateTime.now().toIso8601String(),
+      },
+      onConflict: 'user_id,id',
+    );
   }
 
   @override
@@ -283,17 +286,20 @@ class SupabaseCloudSyncService implements CloudSyncService {
   Future<void> upsertCategory(String userId, CategoryModel category) async {
     final client = _client;
     if (client == null) return;
-    await client.from('categories').upsert({
-      'id': category.id,
-      'user_id': userId,
-      'name': category.name,
-      'icon_key': category.iconKey,
-      'color_value': category.colorValue,
-      'description': category.description,
-      'type': category.type.name,
-      'is_custom': category.isCustom,
-      'updated_at': DateTime.now().toIso8601String(),
-    });
+    await client.from('categories').upsert(
+      {
+        'id': category.id,
+        'user_id': userId,
+        'name': category.name,
+        'icon_key': category.iconKey,
+        'color_value': category.colorValue,
+        'description': category.description,
+        'type': category.type.name,
+        'is_custom': category.isCustom,
+        'updated_at': DateTime.now().toIso8601String(),
+      },
+      onConflict: 'user_id,id',
+    );
   }
 
   @override
@@ -406,7 +412,7 @@ class SupabaseCloudSyncService implements CloudSyncService {
             },
           )
           .toList();
-      await client.from('transactions').upsert(rows);
+      await client.from('transactions').upsert(rows, onConflict: 'user_id,id');
     }
 
     final customCats = snapshot.categories.where((c) => c.isCustom).toList();
@@ -426,11 +432,18 @@ class SupabaseCloudSyncService implements CloudSyncService {
             },
           )
           .toList();
-      await client.from('categories').upsert(rows);
+      await client.from('categories').upsert(rows, onConflict: 'user_id,id');
     }
 
     if (snapshot.budget != null) {
       await upsertBudget(userId, snapshot.budget!);
+    }
+
+    if (snapshot.currencyCode != null && snapshot.currencyCode!.isNotEmpty) {
+      await client.from('profiles').update({
+        'currency': snapshot.currencyCode,
+        'updated_at': DateTime.now().toIso8601String(),
+      }).eq('id', userId);
     }
   }
 

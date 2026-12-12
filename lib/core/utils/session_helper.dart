@@ -92,6 +92,22 @@ class SessionHelper {
     }
   }
 
+  static void syncCurrencyPreference(BuildContext context, String currencyCode) {
+    final auth = context.read<AuthProvider>();
+    final cloud = context.read<CloudSyncService>();
+    if (!auth.isCloudUser || !cloud.isConfigured) return;
+    unawaited(
+      cloud
+          .updateProfile(
+            userId: auth.activeUserId,
+            name: auth.userName,
+            role: auth.userRole,
+            currencyCode: currencyCode,
+          )
+          .catchError((_) {}),
+    );
+  }
+
   static Future<void> logoutAndClear(BuildContext context) async {
     final auth = context.read<AuthProvider>();
     final tx = context.read<TransactionProvider>();

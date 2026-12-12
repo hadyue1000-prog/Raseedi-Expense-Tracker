@@ -17,7 +17,7 @@ create table if not exists public.profiles (
 
 -- 2. جدول العمليات المالية (Transactions)
 create table if not exists public.transactions (
-  id text primary key,
+  id text not null,
   user_id uuid not null references auth.users (id) on delete cascade,
   title text not null,
   amount double precision not null check (amount > 0),
@@ -25,7 +25,8 @@ create table if not exists public.transactions (
   note text not null default '',
   type text not null check (type in ('income', 'expense')),
   date timestamptz not null,
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  primary key (user_id, id)
 );
 
 create index if not exists idx_transactions_user_date
@@ -33,7 +34,7 @@ create index if not exists idx_transactions_user_date
 
 -- 3. جدول التصنيفات (Categories)
 create table if not exists public.categories (
-  id text primary key,
+  id text not null,
   user_id uuid not null references auth.users (id) on delete cascade,
   name text not null,
   icon_key text not null default 'more_horiz',
@@ -41,11 +42,9 @@ create table if not exists public.categories (
   description text not null default '',
   type text not null check (type in ('income', 'expense')),
   is_custom boolean not null default true,
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  primary key (user_id, id)
 );
-
-create index if not exists idx_categories_user
-  on public.categories (user_id);
 
 -- 4. جدول الميزانية الشهرية (Budgets)
 create table if not exists public.budgets (
@@ -56,8 +55,18 @@ create table if not exists public.budgets (
 );
 
 -- ============================================================================
--- تفعيل Row Level Security (RLS) لضمان عزل بيانات كل مستخدم بالكامل
+-- صلاحيات Data API (حصر الوصول على المستخدمين المسجلين فقط + تفعيل RLS)
 -- ============================================================================
+
+revoke all on table public.profiles from anon;
+revoke all on table public.transactions from anon;
+revoke all on table public.categories from anon;
+revoke all on table public.budgets from anon;
+
+grant select, insert, update, delete on table public.profiles to authenticated;
+grant select, insert, update, delete on table public.transactions to authenticated;
+grant select, insert, update, delete on table public.categories to authenticated;
+grant select, insert, update, delete on table public.budgets to authenticated;
 
 alter table public.profiles enable row level security;
 alter table public.transactions enable row level security;
@@ -69,41 +78,49 @@ drop policy if exists "Users can manage own profile" on public.profiles;
 create policy "Users can manage own profile"
   on public.profiles
   for all
-  using (auth.uid() = id)
-  with check (auth.uid() = id);
+  to authenticated
+  using ((select auth.uid()) = id)
+  with check ((select auth.uid()) = id);
 
 -- سياسات transactions
 drop policy if exists "Users can manage own transactions" on public.transactions;
 create policy "Users can manage own transactions"
   on public.transactions
   for all
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
 
 -- سياسات categories
 drop policy if exists "Users can manage own categories" on public.categories;
 create policy "Users can manage own categories"
   on public.categories
   for all
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
 
 -- سياسات budgets
 drop policy if exists "Users can manage own budget" on public.budgets;
 create policy "Users can manage own budget"
   on public.budgets
   for all
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
 
 -- ============================================================================
--- Trigger لإنشاء ملف شخصي تلقائياً عند تسجيل مستخدم جديد
+-- Trigger في مخطط private لإنشاء ملف شخصي تلقائياً عند تسجيل مستخدم جديد
 -- ============================================================================
 
-create or replace function public.handle_new_user()
+create schema if not exists private;
+revoke all on schema private from public, anon, authenticated;
+
+create or replace function private.handle_new_user()
 returns trigger
 language plpgsql
-security definer set search_path = public
+security definer
+set search_path = ''
 as $$
 begin
   insert into public.profiles (id, name, email, role)
@@ -118,7 +135,9 @@ begin
 end;
 $$;
 
+revoke all on function private.handle_new_user() from public, anon, authenticated;
+
 drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
   after insert on auth.users
-  for each row execute procedure public.handle_new_user();
+  for each row execute procedure private.handle_new_user();
