@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../config/app_theme.dart';
+import '../core/l10n/app_localizations.dart';
 import '../core/utils/currency_formatter.dart';
 import '../core/utils/validators.dart';
 import '../providers/budget_provider.dart';
@@ -47,9 +48,9 @@ class _BudgetScreenState extends State<BudgetScreen> {
     if (!mounted) return;
     FocusScope.of(context).unfocus();
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
+      SnackBar(
         backgroundColor: AppTheme.incomeColor,
-        content: Text('تم تحديث الميزانية الشهرية بنجاح'),
+        content: Text(context.l10n.budgetUpdatedSuccess),
       ),
     );
   }
@@ -73,6 +74,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final theme = Theme.of(context);
     final currency = context.watch<ThemeProvider>().currency;
     final budgetProvider = context.watch<BudgetProvider>();
@@ -96,7 +98,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('الميزانية الشهرية'),
+        title: Text(l10n.monthlyBudget),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
@@ -111,8 +113,6 @@ class _BudgetScreenState extends State<BudgetScreen> {
                   transProvider.setSelectedMonth(DateTime.now()),
             ),
             const SizedBox(height: 16),
-
-            // -------- بطاقة الميزانية الكلية --------
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(20),
@@ -126,7 +126,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
               child: Column(
                 children: [
                   Text(
-                    'الميزانية الشهرية المحددة',
+                    l10n.setMonthlyBudgetLabel,
                     style: TextStyle(
                       fontSize: 13,
                       color: theme.colorScheme.onSurfaceVariant,
@@ -141,8 +141,9 @@ class _BudgetScreenState extends State<BudgetScreen> {
                               budget,
                               currency,
                               useFullName: true,
+                              isArabic: l10n.isArabic,
                             )
-                          : 'لم تُحدد بعد',
+                          : l10n.notSetYet,
                       style: const TextStyle(
                         fontSize: 28,
                         fontWeight: FontWeight.bold,
@@ -154,20 +155,16 @@ class _BudgetScreenState extends State<BudgetScreen> {
               ),
             ),
             const SizedBox(height: 16),
-
-            // -------- شريط التقدم والتنبيهات (خالي تماماً من NaN) --------
             if (!budgetProvider.hasBudget)
               Card(
                 color: AppTheme.warningColor.withValues(alpha: 0.12),
-                child: const ListTile(
-                  leading: Icon(
+                child: ListTile(
+                  leading: const Icon(
                     Icons.info_outline,
                     color: AppTheme.warningColor,
                   ),
-                  title: Text('لم تقم بتحديد ميزانية شهرية بعد'),
-                  subtitle: Text(
-                    'أدخل مبلغ ميزانيتك بالأسفل لمتابعة نسبة استهلاكك وتنبيهاتك.',
-                  ),
+                  title: Text(l10n.noBudgetBannerTitle),
+                  subtitle: Text(l10n.noBudgetBannerSub),
                 ),
               )
             else ...[
@@ -175,23 +172,26 @@ class _BudgetScreenState extends State<BudgetScreen> {
                 _AlertBanner(
                   color: AppTheme.expenseColor,
                   icon: Icons.warning_amber_rounded,
-                  message:
-                      'تجاوزت ميزانيتك هذا الشهر بنسبة ${(percent - 100).toStringAsFixed(0)}%!',
+                  message: l10n.budgetExceededAlert(
+                    (percent - 100).toStringAsFixed(0),
+                  ),
                 )
               else if (budgetProvider.isNearLimit(monthlyExpense))
                 _AlertBanner(
                   color: AppTheme.warningColor,
                   icon: Icons.notifications_active_outlined,
-                  message:
-                      'تنبيه: استهلكت ${percent.toStringAsFixed(0)}% من ميزانيتك الشهرية.',
+                  message: l10n.budgetNearAlert(percent.toStringAsFixed(0)),
                 ),
               const SizedBox(height: 8),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    'نسبة الاستهلاك',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                  Text(
+                    l10n.usageRatioLabel,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                    ),
                   ),
                   Text(
                     '${percent.toStringAsFixed(1)}%',
@@ -217,18 +217,23 @@ class _BudgetScreenState extends State<BudgetScreen> {
                 children: [
                   Expanded(
                     child: _InfoBox(
-                      label: 'المُنفَق هذا الشهر',
-                      value: CurrencyFormatter.format(monthlyExpense, currency),
+                      label: l10n.spentThisMonth,
+                      value: CurrencyFormatter.format(
+                        monthlyExpense,
+                        currency,
+                        isArabic: l10n.isArabic,
+                      ),
                       color: AppTheme.expenseColor,
                     ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: _InfoBox(
-                      label: remaining >= 0 ? 'المتبقي' : 'التجاوز',
+                      label: remaining >= 0 ? l10n.remaining : l10n.exceeded,
                       value: CurrencyFormatter.format(
                         remaining.abs(),
                         currency,
+                        isArabic: l10n.isArabic,
                       ),
                       color: remaining >= 0
                           ? AppTheme.incomeColor
@@ -239,32 +244,32 @@ class _BudgetScreenState extends State<BudgetScreen> {
               ),
             ],
             const SizedBox(height: 22),
-
-            // -------- نموذج تحديث الميزانية الكلية --------
             Form(
               key: _formKey,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'تحديث الميزانية الكلية',
+                    l10n.updateOverallBudget,
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   const SizedBox(height: 10),
                   CustomTextField(
-                    label: 'الميزانية الشهرية (${currency.fullName})',
+                    label:
+                        '${l10n.monthlyBudget} (${currency.localizedFullName(l10n.isArabic)})',
                     controller: _budgetController,
-                    hint: 'مثال: 50000',
+                    hint: l10n.isArabic ? 'مثال: 50000' : 'e.g. 50000',
                     prefixIcon: Icons.savings_outlined,
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    validator: AppValidators.validateAmount,
+                    validator: (v) =>
+                        AppValidators.validateAmount(v, isArabic: l10n.isArabic),
                   ),
                   const SizedBox(height: 14),
                   CustomButton(
-                    text: 'حفظ الميزانية',
+                    text: l10n.saveBudget,
                     icon: Icons.check,
                     onPressed: _saveOverallBudget,
                   ),
@@ -272,17 +277,15 @@ class _BudgetScreenState extends State<BudgetScreen> {
               ),
             ),
             const SizedBox(height: 28),
-
-            // -------- ميزانيات فرعية لكل تصنيف --------
             Text(
-              'ميزانية لكل تصنيف (اختياري)',
+              l10n.categoryBudgetsTitle,
               style: theme.textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.bold,
               ),
             ),
             const SizedBox(height: 4),
             Text(
-              'اضبط حداً شهرياً خاصاً لكل فئة للتحكم الدقيق في الصرف.',
+              l10n.categoryBudgetsSub,
               style: TextStyle(
                 fontSize: 12,
                 color: theme.colorScheme.onSurfaceVariant,
@@ -315,15 +318,32 @@ class _BudgetScreenState extends State<BudgetScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  cat.name,
+                                  l10n.localizeCategoryName(cat.name),
                                   style: const TextStyle(
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
                                 Text(
                                   limit > 0
-                                      ? 'صُرف ${CurrencyFormatter.format(spent, currency)} من ${CurrencyFormatter.format(limit, currency)}'
-                                      : 'صُرف ${CurrencyFormatter.format(spent, currency)} (بدون حد)',
+                                      ? l10n.spentOfLimit(
+                                          CurrencyFormatter.format(
+                                            spent,
+                                            currency,
+                                            isArabic: l10n.isArabic,
+                                          ),
+                                          CurrencyFormatter.format(
+                                            limit,
+                                            currency,
+                                            isArabic: l10n.isArabic,
+                                          ),
+                                        )
+                                      : l10n.spentNoLimit(
+                                          CurrencyFormatter.format(
+                                            spent,
+                                            currency,
+                                            isArabic: l10n.isArabic,
+                                          ),
+                                        ),
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: catExceeded
@@ -337,7 +357,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
                           TextButton(
                             onPressed: () =>
                                 _editCategoryBudget(cat.name, limit),
-                            child: Text(limit > 0 ? 'تعديل' : 'ضبط حد'),
+                            child: Text(limit > 0 ? l10n.edit : l10n.setLimit),
                           ),
                         ],
                       ),
@@ -485,22 +505,29 @@ class _CategoryLimitDialogState extends State<_CategoryLimitDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return AlertDialog(
-      title: Text('حد تصنيف «${widget.categoryName}»'),
+      title: Text(
+        l10n.categoryLimitTitle(l10n.localizeCategoryName(widget.categoryName)),
+      ),
       content: Form(
         key: _formKey,
         child: CustomTextField(
-          label: 'الحد الشهري (أدخل 0 لإلغاء الحد)',
+          label: l10n.monthlyLimitZeroClear,
           controller: _controller,
           hint: '0',
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          validator: (v) => AppValidators.validateAmount(v, allowZero: true),
+          validator: (v) => AppValidators.validateAmount(
+            v,
+            allowZero: true,
+            isArabic: l10n.isArabic,
+          ),
         ),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('إلغاء'),
+          child: Text(l10n.cancel),
         ),
         FilledButton(
           onPressed: () {
@@ -508,7 +535,7 @@ class _CategoryLimitDialogState extends State<_CategoryLimitDialog> {
             final val = CurrencyFormatter.parseAmount(_controller.text) ?? 0;
             Navigator.pop(context, val);
           },
-          child: const Text('حفظ'),
+          child: Text(l10n.save),
         ),
       ],
     );

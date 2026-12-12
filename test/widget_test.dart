@@ -133,7 +133,10 @@ void main() {
 
     await tester.tap(find.text('الإعدادات'));
     await tester.pumpAndSettle();
-    expect(find.text('مظهر التطبيق'), findsOneWidget);
+    expect(find.text('المزامنة السحابية (Supabase)'), findsOneWidget);
+    await tester.drag(find.byType(ListView).last, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(find.text('اللغة'), findsOneWidget);
   });
 
   testWidgets('RegisterScreen respects Dark Mode (no hardcoded white Scaffold)',

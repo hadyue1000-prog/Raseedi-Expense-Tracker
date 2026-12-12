@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../config/app_theme.dart';
+import '../core/l10n/app_localizations.dart';
 import '../core/utils/currency_formatter.dart';
+import '../core/utils/session_helper.dart';
 import '../models/transaction_model.dart';
 import '../providers/auth_provider.dart';
 import '../providers/budget_provider.dart';
@@ -33,9 +35,11 @@ class HomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final theme = Theme.of(context);
     final auth = context.watch<AuthProvider>();
-    final currency = context.watch<ThemeProvider>().currency;
+    final themeProvider = context.watch<ThemeProvider>();
+    final currency = themeProvider.currency;
     final transProvider = context.watch<TransactionProvider>();
     final budgetProvider = context.watch<BudgetProvider>();
 
@@ -67,12 +71,15 @@ class HomeScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text(
-                    'رصيدي',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  Text(
+                    l10n.appName,
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   Text(
-                    'مرحباً، ${auth.userName}',
+                    l10n.greeting(auth.userName),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 12, color: Colors.white70),
@@ -83,8 +90,41 @@ class HomeScreen extends StatelessWidget {
           ],
         ),
         actions: [
+          if (auth.isCloudUser && auth.isCloudConfigured)
+            IconButton(
+              tooltip: l10n.syncNow,
+              icon: themeProvider.isSyncing
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.cloud_sync_outlined),
+              onPressed: themeProvider.isSyncing
+                  ? null
+                  : () async {
+                      final ok = await SessionHelper.syncWithCloud(context);
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          backgroundColor: ok
+                              ? AppTheme.incomeColor
+                              : AppTheme.expenseColor,
+                          content: Text(
+                            ok
+                                ? l10n.syncedSuccessfully
+                                : (themeProvider.lastSyncError ??
+                                    'Sync failed'),
+                          ),
+                        ),
+                      );
+                    },
+            ),
           IconButton(
-            tooltip: 'الملف الشخصي',
+            tooltip: l10n.profileTitle,
             icon: const Icon(Icons.account_circle_outlined),
             onPressed: () {
               Navigator.push(
@@ -112,9 +152,9 @@ class HomeScreen extends StatelessWidget {
               ),
               child: Column(
                 children: [
-                  const Text(
-                    'الرصيد الإجمالي الحالي',
-                    style: TextStyle(color: Colors.white70, fontSize: 14),
+                  Text(
+                    l10n.totalBalance,
+                    style: const TextStyle(color: Colors.white70, fontSize: 14),
                   ),
                   const SizedBox(height: 6),
                   FittedBox(
@@ -124,6 +164,7 @@ class HomeScreen extends StatelessWidget {
                         totalBalance,
                         currency,
                         useFullName: true,
+                        isArabic: l10n.isArabic,
                       ),
                       style: const TextStyle(
                         color: Colors.white,
@@ -141,7 +182,6 @@ class HomeScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // -------- محدد الشهر --------
                   MonthSelectorBar(
                     selectedMonth: transProvider.selectedMonth,
                     onPrevious: transProvider.previousMonth,
@@ -150,15 +190,15 @@ class HomeScreen extends StatelessWidget {
                         transProvider.setSelectedMonth(DateTime.now()),
                   ),
                   const SizedBox(height: 14),
-
-                  // -------- الدخل والمصروفات للشهر المحدد --------
                   Row(
                     children: [
                       Expanded(
                         child: SummaryCard(
-                          title: 'دخل الشهر',
-                          amountText: CurrencyFormatter.formatNumber(monthIncome),
-                          currencyLabel: currency.symbol,
+                          title: l10n.monthIncome,
+                          amountText:
+                              CurrencyFormatter.formatNumber(monthIncome),
+                          currencyLabel:
+                              currency.localizedSymbol(l10n.isArabic),
                           color: AppTheme.incomeColor,
                           icon: Icons.arrow_downward_rounded,
                         ),
@@ -166,10 +206,11 @@ class HomeScreen extends StatelessWidget {
                       const SizedBox(width: 12),
                       Expanded(
                         child: SummaryCard(
-                          title: 'مصروفات الشهر',
+                          title: l10n.monthExpense,
                           amountText:
                               CurrencyFormatter.formatNumber(monthExpense),
-                          currencyLabel: currency.symbol,
+                          currencyLabel:
+                              currency.localizedSymbol(l10n.isArabic),
                           color: AppTheme.expenseColor,
                           icon: Icons.arrow_upward_rounded,
                         ),
@@ -177,17 +218,16 @@ class HomeScreen extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 12),
-
-                  // -------- بطاقة الميزانية التفاعلية مع شريط التقدم --------
                   SummaryCard(
-                    title: 'الميزانية الشهرية',
+                    title: l10n.monthlyBudget,
                     amountText: budgetProvider.hasBudget
                         ? CurrencyFormatter.formatNumber(
                             budgetProvider.monthlyBudget,
                           )
-                        : 'غير محددة',
-                    currencyLabel:
-                        budgetProvider.hasBudget ? currency.symbol : '',
+                        : l10n.notSet,
+                    currencyLabel: budgetProvider.hasBudget
+                        ? currency.localizedSymbol(l10n.isArabic)
+                        : '',
                     color: budgetColor,
                     icon: Icons.savings_outlined,
                     onTap: () {
@@ -217,7 +257,9 @@ class HomeScreen extends StatelessWidget {
                                     MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
-                                    'استُهلك ${budgetPercent.toStringAsFixed(0)}%',
+                                    l10n.consumedPercent(
+                                      budgetPercent.toStringAsFixed(0),
+                                    ),
                                     style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w600,
@@ -225,7 +267,14 @@ class HomeScreen extends StatelessWidget {
                                     ),
                                   ),
                                   Text(
-                                    'المتبقي: ${CurrencyFormatter.format(budgetProvider.monthlyBudget - monthExpense, currency)}',
+                                    l10n.remainingLabel(
+                                      CurrencyFormatter.format(
+                                        budgetProvider.monthlyBudget -
+                                            monthExpense,
+                                        currency,
+                                        isArabic: l10n.isArabic,
+                                      ),
+                                    ),
                                     style: TextStyle(
                                       fontSize: 12,
                                       color: theme.colorScheme.onSurfaceVariant,
@@ -236,7 +285,7 @@ class HomeScreen extends StatelessWidget {
                             ],
                           )
                         : Text(
-                            'اضغط هنا لضبط ميزانيتك الشهرية ومتابعة استهلاكك',
+                            l10n.tapToSetBudget,
                             style: TextStyle(
                               fontSize: 12,
                               color: theme.colorScheme.onSurfaceVariant,
@@ -244,10 +293,8 @@ class HomeScreen extends StatelessWidget {
                           ),
                   ),
                   const SizedBox(height: 20),
-
-                  // -------- الإجراءات السريعة --------
                   Text(
-                    'إجراءات سريعة',
+                    l10n.quickActions,
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
@@ -257,7 +304,7 @@ class HomeScreen extends StatelessWidget {
                     children: [
                       _QuickActionTile(
                         icon: Icons.remove_circle_outline,
-                        label: 'مصروف',
+                        label: l10n.expense,
                         color: AppTheme.expenseColor,
                         onTap: () => _openAddTransaction(
                           context,
@@ -267,7 +314,7 @@ class HomeScreen extends StatelessWidget {
                       const SizedBox(width: 8),
                       _QuickActionTile(
                         icon: Icons.add_circle_outline,
-                        label: 'دخل',
+                        label: l10n.income,
                         color: AppTheme.incomeColor,
                         onTap: () => _openAddTransaction(
                           context,
@@ -277,7 +324,7 @@ class HomeScreen extends StatelessWidget {
                       const SizedBox(width: 8),
                       _QuickActionTile(
                         icon: Icons.savings_outlined,
-                        label: 'الميزانية',
+                        label: l10n.budget,
                         color: AppTheme.primaryColor,
                         onTap: () {
                           Navigator.push(
@@ -291,7 +338,7 @@ class HomeScreen extends StatelessWidget {
                       const SizedBox(width: 8),
                       _QuickActionTile(
                         icon: Icons.category_outlined,
-                        label: 'التصنيفات',
+                        label: l10n.categories,
                         color: AppTheme.warningColor,
                         onTap: () {
                           Navigator.push(
@@ -305,13 +352,11 @@ class HomeScreen extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 22),
-
-                  // -------- آخر عمليات الشهر --------
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        'آخر العمليات',
+                        l10n.recentTransactions,
                         style: theme.textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.bold,
                         ),
@@ -319,7 +364,7 @@ class HomeScreen extends StatelessWidget {
                       if (monthTransactions.isNotEmpty)
                         TextButton(
                           onPressed: () => onNavigateTab?.call(1),
-                          child: const Text('عرض الكل'),
+                          child: Text(l10n.viewAll),
                         ),
                     ],
                   ),
@@ -327,10 +372,9 @@ class HomeScreen extends StatelessWidget {
                   if (monthTransactions.isEmpty)
                     EmptyStateWidget(
                       icon: Icons.receipt_long_outlined,
-                      title: 'لا توجد عمليات في هذا الشهر بعد',
-                      subtitle:
-                          'أضف أول دخل أو مصروف، أو أخبر المساعد الذكي بما صرفته.',
-                      actionLabel: 'إضافة مصروف',
+                      title: l10n.noTransactionsMonth,
+                      subtitle: l10n.noTransactionsMonthSub,
+                      actionLabel: l10n.addExpense,
                       onAction: () => _openAddTransaction(
                         context,
                         TransactionType.expense,

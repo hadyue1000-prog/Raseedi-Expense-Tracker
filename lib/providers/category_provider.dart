@@ -3,16 +3,22 @@ import 'package:uuid/uuid.dart';
 import '../data/repositories/app_repository.dart';
 import '../models/category_model.dart';
 import '../models/transaction_model.dart';
+import '../services/cloud_sync_service.dart';
 
-/// مزوّد التصنيفات المكتوب بصرامة (يدعم المصروفات والدخل مع منع التكرار وحماية التصنيفات الأساسية).
+/// مزوّد التصنيفات المكتوب بصرامة مع حفظ محلي ومزامنة سحابية.
 class CategoryProvider extends ChangeNotifier {
   final AppRepository _repository;
+  final CloudSyncService _cloud;
   static const _uuid = Uuid();
 
   String _userId = 'guest';
+  bool _cloudSyncEnabled = false;
   List<CategoryModel> _categories = List.of(defaultCategories);
 
-  CategoryProvider(this._repository);
+  CategoryProvider(
+    this._repository, {
+    CloudSyncService? cloudSyncService,
+  }) : _cloud = cloudSyncService ?? SupabaseCloudSyncService();
 
   static const List<CategoryModel> defaultCategories = [
     // ---- تصنيفات المصروفات ----
@@ -138,13 +144,13 @@ class CategoryProvider extends ChangeNotifier {
 
   // ==================== الجلسة ====================
 
-  void loadForUser(String userId) {
+  void loadForUser(String userId, {bool cloudSyncEnabled = false}) {
     _userId = userId;
+    _cloudSyncEnabled = cloudSyncEnabled;
     final loaded = _repository.loadCategories(userId);
     if (loaded == null || loaded.isEmpty) {
       _categories = List.of(defaultCategories);
     } else {
-      // ضمان وجود تصنيفات الدخل لو جاءت البيانات من نسخة أقدم
       final hasIncome = loaded.any((c) => c.type == TransactionType.income);
       _categories = hasIncome
           ? loaded
@@ -157,8 +163,33 @@ class CategoryProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<List<CategoryModel>> mergeCloudCategories(
+    List<CategoryModel> cloudCustomCategories,
+  ) async {
+    if (cloudCustomCategories.isEmpty) return _categories;
+    final byId = <String, CategoryModel>{
+      for (final c in _categories) c.id: c,
+    };
+    for (final remote in cloudCustomCategories) {
+      final duplicateName = byId.values.any(
+        (existing) =>
+            existing.id != remote.id &&
+            existing.type == remote.type &&
+            existing.name.toLowerCase() == remote.name.toLowerCase(),
+      );
+      if (!duplicateName) {
+        byId[remote.id] = remote;
+      }
+    }
+    _categories = byId.values.toList();
+    notifyListeners();
+    await _repository.saveCategories(_userId, _categories);
+    return _categories;
+  }
+
   void reset() {
     _userId = 'guest';
+    _cloudSyncEnabled = false;
     _categories = List.of(defaultCategories);
     notifyListeners();
   }
@@ -199,6 +230,11 @@ class CategoryProvider extends ChangeNotifier {
     _categories = [..._categories, category];
     notifyListeners();
     await _repository.saveCategories(_userId, _categories);
+    if (_cloudSyncEnabled && _cloud.isConfigured) {
+      try {
+        await _cloud.upsertCategory(_userId, category);
+      } catch (_) {}
+    }
     return null;
   }
 
@@ -220,11 +256,17 @@ class CategoryProvider extends ChangeNotifier {
       return 'يوجد تصنيف آخر بنفس الاسم بالفعل';
     }
 
+    final savedCat = updated.copyWith(name: trimmed);
     final next = [..._categories];
-    next[index] = updated.copyWith(name: trimmed);
+    next[index] = savedCat;
     _categories = next;
     notifyListeners();
     await _repository.saveCategories(_userId, _categories);
+    if (_cloudSyncEnabled && _cloud.isConfigured) {
+      try {
+        await _cloud.upsertCategory(_userId, savedCat);
+      } catch (_) {}
+    }
     return null;
   }
 
@@ -237,6 +279,11 @@ class CategoryProvider extends ChangeNotifier {
     _categories = [..._categories]..removeAt(index);
     notifyListeners();
     await _repository.saveCategories(_userId, _categories);
+    if (_cloudSyncEnabled && _cloud.isConfigured) {
+      try {
+        await _cloud.deleteCategory(_userId, id);
+      } catch (_) {}
+    }
     return true;
   }
 }

@@ -3,7 +3,6 @@ import '../core/utils/currency_formatter.dart';
 import '../models/chat_message.dart';
 import '../models/transaction_model.dart';
 
-/// محلل محلي احتياطي يعمل بدون إنترنت لاستخراج العمليات من الجمل العربية الشائعة.
 class OfflineTransactionParser {
   OfflineTransactionParser._();
 
@@ -34,6 +33,14 @@ class OfflineTransactionParser {
     'الوالد',
     'هدية',
     'هديه',
+    'salary',
+    'income',
+    'received',
+    'allowance',
+    'bonus',
+    'scholarship',
+    'gift',
+    'earned',
   ];
 
   static const Map<String, List<String>> _categoryKeywords = {
@@ -64,6 +71,16 @@ class OfflineTransactionParser {
       'شاورما',
       'برجر',
       'بيتزا',
+      'food',
+      'lunch',
+      'dinner',
+      'breakfast',
+      'coffee',
+      'tea',
+      'meal',
+      'restaurant',
+      'burger',
+      'pizza',
     ],
     'مواصلات': [
       'مواصلات',
@@ -80,6 +97,13 @@ class OfflineTransactionParser {
       'أجرة',
       'اجرة',
       'ركبت',
+      'bus',
+      'taxi',
+      'uber',
+      'fuel',
+      'gas',
+      'transport',
+      'ride',
     ],
     'دراسة': [
       'دراسة',
@@ -100,6 +124,13 @@ class OfflineTransactionParser {
       'كلية',
       'كليه',
       'محاضرة',
+      'book',
+      'books',
+      'study',
+      'tuition',
+      'university',
+      'print',
+      'course',
     ],
     'إنترنت': [
       'إنترنت',
@@ -114,6 +145,11 @@ class OfflineTransactionParser {
       'كرت',
       'واي فاي',
       'اشتراك',
+      'internet',
+      'wifi',
+      'data',
+      'subscription',
+      'mobile',
     ],
     'سكن': [
       'سكن',
@@ -125,14 +161,41 @@ class OfflineTransactionParser {
       'فاتورة',
       'فاتوره',
       'صيانة',
+      'rent',
+      'housing',
+      'electricity',
+      'water',
+      'bill',
     ],
   };
 
   static const Map<String, List<String>> _incomeCategoryKeywords = {
-    'مصروف والدين': ['أبوي', 'ابوي', 'أمي', 'امي', 'الوالد', 'أهلي', 'اهلي', 'مصروف'],
-    'عمل جزئي': ['راتب', 'شغل', 'عمل', 'مشروع', 'توصيل', 'دوام'],
-    'منحة دراسية': ['منحة', 'منحه', 'مكافأة', 'مكافاه'],
-    'جائزة': ['جائزة', 'جائزه', 'هدية', 'هديه', 'مسابقة'],
+    'مصروف والدين': [
+      'أبوي',
+      'ابوي',
+      'أمي',
+      'امي',
+      'الوالد',
+      'أهلي',
+      'اهلي',
+      'مصروف',
+      'allowance',
+      'parents',
+    ],
+    'عمل جزئي': [
+      'راتب',
+      'شغل',
+      'عمل',
+      'مشروع',
+      'توصيل',
+      'دوام',
+      'salary',
+      'job',
+      'freelance',
+      'work',
+    ],
+    'منحة دراسية': ['منحة', 'منحه', 'مكافأة', 'مكافاه', 'scholarship', 'grant'],
+    'جائزة': ['جائزة', 'جائزه', 'هدية', 'هديه', 'مسابقة', 'prize', 'gift', 'bonus'],
   };
 
   /// يحاول استخراج عملية أو أكثر من نص عربي (مثل: "اتغديت ب 1500 وباص ب 300").
@@ -162,11 +225,12 @@ class OfflineTransactionParser {
       final amount = double.tryParse(match.group(1)!);
       if (amount == null || amount <= 0) continue;
 
-      final isIncome = _incomeKeywords.any((kw) => cleaned.contains(kw));
+      final lower = cleaned.toLowerCase();
+      final isIncome = _incomeKeywords.any((kw) => lower.contains(kw));
       final type = isIncome ? TransactionType.income : TransactionType.expense;
 
       final category = _detectCategory(
-        cleaned,
+        lower,
         type: type,
         availableCategories: isIncome
             ? availableIncomeCategories
@@ -191,7 +255,10 @@ class OfflineTransactionParser {
   }
 
   static List<String> _splitIntoSegments(String text) {
-    final sepRegex = RegExp(r'[,،\n]+|\s+ثم\s+|\s+و\s+|\s+و(?=\S)');
+    final sepRegex = RegExp(
+      r'[,،\n]+|\s+ثم\s+|\s+و\s+|\s+و(?=\S)|\s+and\s+',
+      caseSensitive: false,
+    );
     final hasDigit = RegExp(r'\d');
     final segments = <String>[];
 

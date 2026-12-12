@@ -2,7 +2,7 @@ name: rasidy
 description: "تطبيق رصيدي لإدارة المصروفات والميزانية الشهرية بمساعد مالي ذكي."
 publish_to: 'none'
 
-version: 2.0.0+2
+version: 2.1.0+3
 
 environment:
   sdk: '>=3.10.4 <4.0.0'
@@ -20,6 +20,7 @@ dependencies:
   intl: ^0.20.2
   crypto: ^3.0.6
   uuid: ^4.5.1
+  supabase_flutter: ^2.18.3
 
 dev_dependencies:
   flutter_test:

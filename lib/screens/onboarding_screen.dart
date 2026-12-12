@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../config/app_theme.dart';
+import '../core/l10n/app_localizations.dart';
 import '../core/utils/session_helper.dart';
 import '../providers/auth_provider.dart';
 import '../providers/theme_provider.dart';
@@ -15,9 +16,15 @@ class OnboardingScreen extends StatelessWidget {
     final theme = context.read<ThemeProvider>();
     final auth = context.read<AuthProvider>();
     await theme.markOnboardingSeen();
-    await auth.continueAsGuest();
+    await auth.continueAsGuest(
+      name: theme.isArabic ? 'مستخدم رصيدي' : 'Rasidy User',
+    );
     if (!context.mounted) return;
-    SessionHelper.loadAllForUser(context, auth.activeUserId);
+    SessionHelper.loadAllForUser(
+      context,
+      auth.activeUserId,
+      isCloudUser: false,
+    );
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(builder: (_) => const MainShellScreen()),
@@ -36,6 +43,9 @@ class OnboardingScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final themeProvider = context.watch<ThemeProvider>();
+    final l10n = context.l10n;
+
     return Scaffold(
       body: SafeArea(
         child: LayoutBuilder(
@@ -49,7 +59,16 @@ class OnboardingScreen extends StatelessWidget {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const SizedBox(height: 12),
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: ActionChip(
+                        avatar: const Icon(Icons.language, size: 18),
+                        label: Text(
+                          themeProvider.isArabic ? 'English' : 'العربية',
+                        ),
+                        onPressed: themeProvider.toggleLanguage,
+                      ),
+                    ),
                     Column(
                       children: [
                         Container(
@@ -68,7 +87,7 @@ class OnboardingScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 28),
                         Text(
-                          'مرحباً بك في رصيدي',
+                          l10n.welcomeTitle,
                           textAlign: TextAlign.center,
                           style: theme.textTheme.headlineMedium?.copyWith(
                             fontWeight: FontWeight.bold,
@@ -77,7 +96,7 @@ class OnboardingScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          'تابع مصروفاتك ودخلك وميزانيتك الشهرية بسهولة، مع مساعد مالي ذكي يحفظ عملياتك من رسائلك اليومية.',
+                          l10n.welcomeDesc,
                           textAlign: TextAlign.center,
                           style: theme.textTheme.bodyLarge?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
@@ -85,19 +104,19 @@ class OnboardingScreen extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: 28),
-                        const _FeatureRow(
+                        _FeatureRow(
                           icon: Icons.add_circle_outline,
-                          text: 'سجّل دخلك ومصروفاتك بضغطة زر أو عبر الدردشة',
+                          text: l10n.feature1,
                         ),
                         const SizedBox(height: 12),
-                        const _FeatureRow(
+                        _FeatureRow(
                           icon: Icons.pie_chart_outline,
-                          text: 'رسوم بيانية واضحة لتوزيع إنفاقك الشهري',
+                          text: l10n.feature2,
                         ),
                         const SizedBox(height: 12),
-                        const _FeatureRow(
-                          icon: Icons.savings_outlined,
-                          text: 'ميزانية شهرية وحدود ذكية لكل تصنيف',
+                        _FeatureRow(
+                          icon: Icons.cloud_sync_outlined,
+                          text: l10n.feature3,
                         ),
                       ],
                     ),
@@ -105,13 +124,13 @@ class OnboardingScreen extends StatelessWidget {
                     Column(
                       children: [
                         CustomButton(
-                          text: 'ابدأ الآن مباشرة',
+                          text: l10n.startDirectly,
                           icon: Icons.rocket_launch_outlined,
                           onPressed: () => _startDirectly(context),
                         ),
                         const SizedBox(height: 12),
                         CustomButton(
-                          text: 'تسجيل الدخول أو إنشاء حساب',
+                          text: l10n.loginOrRegister,
                           outlined: true,
                           onPressed: () => _goToLogin(context),
                         ),

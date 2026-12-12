@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../config/app_theme.dart';
+import '../core/l10n/app_localizations.dart';
 import '../core/utils/currency_formatter.dart';
 import '../core/utils/date_formatter.dart';
 import '../models/transaction_model.dart';
@@ -9,7 +10,7 @@ import '../providers/theme_provider.dart';
 import '../providers/transaction_provider.dart';
 import '../screens/add_edit_transaction_screen.dart';
 
-/// نافذة تفاصيل العملية الموحّدة (تُلغي التكرار وتمنع خطأ Context Shadowing وتضيف التعديل والتراجع).
+/// نافذة تفاصيل العملية الموحّدة (ثنائية اللغة مع التعديل والحذف والتراجع).
 class TransactionDetailsSheet {
   TransactionDetailsSheet._();
 
@@ -17,6 +18,7 @@ class TransactionDetailsSheet {
     BuildContext parentContext,
     TransactionModel transaction,
   ) async {
+    final l10n = parentContext.l10n;
     final currency = parentContext.read<ThemeProvider>().currency;
     final category = parentContext
         .read<CategoryProvider>()
@@ -27,6 +29,7 @@ class TransactionDetailsSheet {
     final badgeColor = category?.color ?? color;
     final badgeIcon = category?.icon ??
         (isIncome ? Icons.arrow_downward : Icons.arrow_upward);
+    final localizedCat = l10n.localizeCategoryName(transaction.category);
 
     await showModalBottomSheet<void>(
       context: parentContext,
@@ -51,7 +54,8 @@ class TransactionDetailsSheet {
                       width: 40,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: Theme.of(sheetContext).colorScheme.outlineVariant,
+                        color:
+                            Theme.of(sheetContext).colorScheme.outlineVariant,
                         borderRadius: BorderRadius.circular(10),
                       ),
                     ),
@@ -70,7 +74,9 @@ class TransactionDetailsSheet {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              transaction.title,
+                              transaction.title == transaction.category
+                                  ? localizedCat
+                                  : transaction.title,
                               style: const TextStyle(
                                 fontSize: 19,
                                 fontWeight: FontWeight.bold,
@@ -87,7 +93,7 @@ class TransactionDetailsSheet {
                                 borderRadius: BorderRadius.circular(20),
                               ),
                               child: Text(
-                                isIncome ? 'دخل' : 'مصروف',
+                                isIncome ? l10n.income : l10n.expense,
                                 style: TextStyle(
                                   color: color,
                                   fontSize: 12,
@@ -104,6 +110,7 @@ class TransactionDetailsSheet {
                           transaction.amount,
                           currency,
                           isIncome: isIncome,
+                          isArabic: l10n.isArabic,
                         ),
                         textDirection: TextDirection.ltr,
                         style: TextStyle(
@@ -119,20 +126,23 @@ class TransactionDetailsSheet {
                   const SizedBox(height: 14),
                   _DetailRow(
                     icon: Icons.category_outlined,
-                    label: 'التصنيف',
-                    value: transaction.category,
+                    label: l10n.category,
+                    value: localizedCat,
                   ),
                   const SizedBox(height: 12),
                   _DetailRow(
                     icon: Icons.calendar_today_outlined,
-                    label: 'التاريخ والوقت',
-                    value: DateFormatter.formatDateTime(transaction.date),
+                    label: l10n.dateAndTime,
+                    value: DateFormatter.formatDateTime(
+                      transaction.date,
+                      isArabic: l10n.isArabic,
+                    ),
                   ),
                   if (transaction.note.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     _DetailRow(
                       icon: Icons.notes_outlined,
-                      label: 'ملاحظة',
+                      label: l10n.note,
                       value: transaction.note,
                     ),
                   ],
@@ -153,7 +163,7 @@ class TransactionDetailsSheet {
                             );
                           },
                           icon: const Icon(Icons.edit_outlined),
-                          label: const Text('تعديل'),
+                          label: Text(l10n.edit),
                           style: FilledButton.styleFrom(
                             padding: const EdgeInsets.symmetric(vertical: 13),
                             shape: RoundedRectangleBorder(
@@ -173,9 +183,9 @@ class TransactionDetailsSheet {
                             Icons.delete_outline,
                             color: AppTheme.expenseColor,
                           ),
-                          label: const Text(
-                            'حذف',
-                            style: TextStyle(color: AppTheme.expenseColor),
+                          label: Text(
+                            l10n.delete,
+                            style: const TextStyle(color: AppTheme.expenseColor),
                           ),
                           style: OutlinedButton.styleFrom(
                             side: const BorderSide(
@@ -204,20 +214,21 @@ class TransactionDetailsSheet {
     BuildContext parentContext,
     TransactionModel transaction,
   ) async {
+    final l10n = parentContext.l10n;
     final confirmed = await showDialog<bool>(
       context: parentContext,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('حذف العملية'),
-        content: Text('هل أنت متأكد من حذف «${transaction.title}»؟'),
+        title: Text(l10n.deleteTransaction),
+        content: Text(l10n.confirmDeleteTx(transaction.title)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('إلغاء'),
+            child: Text(l10n.cancel),
           ),
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, true),
             style: TextButton.styleFrom(foregroundColor: AppTheme.expenseColor),
-            child: const Text('حذف'),
+            child: Text(l10n.delete),
           ),
         ],
       ),
@@ -231,6 +242,7 @@ class TransactionDetailsSheet {
     BuildContext context,
     TransactionModel transaction,
   ) async {
+    final l10n = context.l10n;
     final provider = context.read<TransactionProvider>();
     final messenger = ScaffoldMessenger.of(context);
     final removed = await provider.deleteTransaction(transaction.id);
@@ -239,9 +251,9 @@ class TransactionDetailsSheet {
     messenger.clearSnackBars();
     messenger.showSnackBar(
       SnackBar(
-        content: Text('تم حذف «${removed.title}»'),
+        content: Text(l10n.deletedTx(removed.title)),
         action: SnackBarAction(
-          label: 'تراجع',
+          label: l10n.undo,
           onPressed: () {
             provider.restoreTransaction(removed);
           },

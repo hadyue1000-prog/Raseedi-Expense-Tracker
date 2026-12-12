@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../core/utils/date_formatter.dart';
 import '../data/repositories/app_repository.dart';
 import '../models/transaction_model.dart';
+import '../services/cloud_sync_service.dart';
 
 class MonthlySummary {
   final DateTime month;
@@ -15,11 +16,13 @@ class MonthlySummary {
   });
 }
 
-/// مزوّد العمليات المالية مع الحفظ الدائم والتصفية الشهرية والتحليلات.
+/// مزوّد العمليات المالية مع الحفظ المحلي الفوري والمزامنة السحابية الاختيارية.
 class TransactionProvider extends ChangeNotifier {
   final AppRepository _repository;
+  final CloudSyncService _cloud;
 
   String _userId = 'guest';
+  bool _cloudSyncEnabled = false;
   List<TransactionModel> _transactions = [];
 
   DateTime _selectedMonth = DateTime(DateTime.now().year, DateTime.now().month);
@@ -28,7 +31,10 @@ class TransactionProvider extends ChangeNotifier {
   String? _categoryFilter;
   bool _filterBySelectedMonth = true;
 
-  TransactionProvider(this._repository);
+  TransactionProvider(
+    this._repository, {
+    CloudSyncService? cloudSyncService,
+  }) : _cloud = cloudSyncService ?? SupabaseCloudSyncService();
 
   // ==================== Getters ====================
 
@@ -41,16 +47,36 @@ class TransactionProvider extends ChangeNotifier {
 
   // ==================== إدارة الجلسة ====================
 
-  void loadForUser(String userId) {
+  void loadForUser(String userId, {bool cloudSyncEnabled = false}) {
     _userId = userId;
+    _cloudSyncEnabled = cloudSyncEnabled;
     _transactions = _repository.loadTransactions(userId)
       ..sort((a, b) => b.date.compareTo(a.date));
     _resetFiltersOnly();
     notifyListeners();
   }
 
+  /// دمج بيانات السحابة مع البيانات المحلية (Union بالـ id) وإرجاع القائمة الموحّدة.
+  Future<List<TransactionModel>> mergeCloudTransactions(
+    List<TransactionModel> cloudItems,
+  ) async {
+    final map = <String, TransactionModel>{};
+    for (final local in _transactions) {
+      map[local.id] = local;
+    }
+    for (final remote in cloudItems) {
+      map[remote.id] = remote;
+    }
+    _transactions = map.values.toList()
+      ..sort((a, b) => b.date.compareTo(a.date));
+    notifyListeners();
+    await _repository.saveTransactions(_userId, _transactions);
+    return _transactions;
+  }
+
   void reset() {
     _userId = 'guest';
+    _cloudSyncEnabled = false;
     _transactions = [];
     _resetFiltersOnly();
     notifyListeners();
@@ -153,6 +179,11 @@ class TransactionProvider extends ChangeNotifier {
       ..sort((a, b) => b.date.compareTo(a.date));
     notifyListeners();
     await _repository.saveTransactions(_userId, _transactions);
+    if (_cloudSyncEnabled && _cloud.isConfigured) {
+      try {
+        await _cloud.upsertTransaction(_userId, transaction);
+      } catch (_) {}
+    }
   }
 
   Future<void> updateTransaction(TransactionModel updated) async {
@@ -164,6 +195,11 @@ class TransactionProvider extends ChangeNotifier {
     _transactions = next;
     notifyListeners();
     await _repository.saveTransactions(_userId, _transactions);
+    if (_cloudSyncEnabled && _cloud.isConfigured) {
+      try {
+        await _cloud.upsertTransaction(_userId, updated);
+      } catch (_) {}
+    }
   }
 
   /// يحذف العملية ويعيدها لإتاحة زر "تراجع" (Undo).
@@ -175,6 +211,11 @@ class TransactionProvider extends ChangeNotifier {
     _transactions = [..._transactions]..removeAt(index);
     notifyListeners();
     await _repository.saveTransactions(_userId, _transactions);
+    if (_cloudSyncEnabled && _cloud.isConfigured) {
+      try {
+        await _cloud.deleteTransaction(_userId, id);
+      } catch (_) {}
+    }
     return removed;
   }
 

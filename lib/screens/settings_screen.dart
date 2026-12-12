@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../config/api_config.dart';
 import '../config/app_theme.dart';
+import '../core/l10n/app_localizations.dart';
 import '../core/utils/currency_formatter.dart';
+import '../core/utils/date_formatter.dart';
 import '../core/utils/session_helper.dart';
 import '../data/repositories/app_repository.dart';
 import '../providers/auth_provider.dart';
@@ -18,27 +20,36 @@ class SettingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final themeProvider = context.watch<ThemeProvider>();
     final authProvider = context.watch<AuthProvider>();
 
+    final accountSubtitle = authProvider.isCloudUser
+        ? '${authProvider.userName} (${l10n.cloudModeSub})'
+        : (authProvider.isGuest
+            ? '${authProvider.userName} (${l10n.guestModeSub})'
+            : '${authProvider.userName} (${l10n.localAccountSub})');
+
+    final cloudSubtitle = authProvider.isCloudConfigured
+        ? (themeProvider.lastSyncedAt != null
+            ? '${l10n.cloudConnected} • ${DateFormatter.formatDateTime(themeProvider.lastSyncedAt!, isArabic: l10n.isArabic)}'
+            : l10n.cloudConnected)
+        : l10n.cloudNotConfigured;
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('الإعدادات'),
+        title: Text(l10n.settingsTitle),
       ),
       body: ListView(
         children: [
-          const _SectionHeader('الحساب'),
+          _SectionHeader(l10n.sectionAccount),
           ListTile(
             leading: const CircleAvatar(
               backgroundColor: AppTheme.primaryColor,
               child: Icon(Icons.person, color: Colors.white, size: 20),
             ),
-            title: const Text('الملف الشخصي'),
-            subtitle: Text(
-              authProvider.isGuest
-                  ? '${authProvider.userName} (وضع محلي بدون حساب)'
-                  : authProvider.userName,
-            ),
+            title: Text(l10n.profileTitle),
+            subtitle: Text(accountSubtitle),
             trailing: const Icon(Icons.navigate_next),
             onTap: () {
               Navigator.push(
@@ -48,15 +59,43 @@ class SettingsScreen extends StatelessWidget {
             },
           ),
           const Divider(indent: 72),
+          ListTile(
+            leading: CircleAvatar(
+              backgroundColor: authProvider.isCloudConfigured
+                  ? AppTheme.incomeColor
+                  : Colors.blueGrey,
+              child: Icon(
+                authProvider.isCloudConfigured
+                    ? Icons.cloud_done_outlined
+                    : Icons.cloud_off_outlined,
+                color: Colors.white,
+                size: 20,
+              ),
+            ),
+            title: Text(l10n.cloudSyncTitle),
+            subtitle: Text(cloudSubtitle),
+            trailing: authProvider.isCloudUser && authProvider.isCloudConfigured
+                ? TextButton(
+                    onPressed: themeProvider.isSyncing
+                        ? null
+                        : () => _syncNow(context),
+                    child: Text(
+                      themeProvider.isSyncing ? l10n.syncing : l10n.syncNow,
+                    ),
+                  )
+                : const Icon(Icons.navigate_next),
+            onTap: () => _openCloudSettingsDialog(context),
+          ),
+          const Divider(indent: 72),
 
-          const _SectionHeader('الإدارة المالية'),
+          _SectionHeader(l10n.sectionFinance),
           ListTile(
             leading: const CircleAvatar(
               backgroundColor: AppTheme.primaryColor,
               child: Icon(Icons.savings, color: Colors.white, size: 20),
             ),
-            title: const Text('الميزانية الشهرية'),
-            subtitle: const Text('ضبط الميزانية الكلية وميزانيات التصنيفات'),
+            title: Text(l10n.monthlyBudget),
+            subtitle: Text(l10n.budgetSub),
             trailing: const Icon(Icons.navigate_next),
             onTap: () {
               Navigator.push(
@@ -71,8 +110,8 @@ class SettingsScreen extends StatelessWidget {
               backgroundColor: AppTheme.warningColor,
               child: Icon(Icons.category, color: Colors.white, size: 20),
             ),
-            title: const Text('التصنيفات'),
-            subtitle: const Text('إدارة تصنيفات المصروفات والدخل'),
+            title: Text(l10n.categories),
+            subtitle: Text(l10n.categoriesSub),
             trailing: const Icon(Icons.navigate_next),
             onTap: () {
               Navigator.push(
@@ -83,7 +122,20 @@ class SettingsScreen extends StatelessWidget {
           ),
           const Divider(indent: 72),
 
-          const _SectionHeader('المظهر والتفضيلات'),
+          _SectionHeader(l10n.sectionPreferences),
+          ListTile(
+            leading: const CircleAvatar(
+              backgroundColor: Color(0xFF1976D2),
+              child: Icon(Icons.language, color: Colors.white, size: 20),
+            ),
+            title: Text(l10n.language),
+            subtitle: Text(
+              themeProvider.isArabic ? l10n.arabic : l10n.english,
+            ),
+            trailing: const Icon(Icons.navigate_next),
+            onTap: () => _pickLanguage(context, themeProvider),
+          ),
+          const Divider(indent: 72),
           ListTile(
             leading: CircleAvatar(
               backgroundColor: Colors.indigo,
@@ -97,8 +149,8 @@ class SettingsScreen extends StatelessWidget {
                 size: 20,
               ),
             ),
-            title: const Text('مظهر التطبيق'),
-            subtitle: Text(_themeModeLabel(themeProvider.themeMode)),
+            title: Text(l10n.themeTitle),
+            subtitle: Text(_themeModeLabel(l10n, themeProvider.themeMode)),
             trailing: const Icon(Icons.navigate_next),
             onTap: () => _pickThemeMode(context, themeProvider),
           ),
@@ -106,30 +158,31 @@ class SettingsScreen extends StatelessWidget {
           ListTile(
             leading: const CircleAvatar(
               backgroundColor: AppTheme.incomeColor,
-              child: Icon(Icons.currency_exchange, color: Colors.white, size: 20),
+              child:
+                  Icon(Icons.currency_exchange, color: Colors.white, size: 20),
             ),
-            title: const Text('العملة الافتراضية'),
+            title: Text(l10n.currencyTitle),
             subtitle: Text(
-              '${themeProvider.currency.fullName} (${themeProvider.currency.symbol})',
+              '${themeProvider.currency.localizedFullName(l10n.isArabic)} (${themeProvider.currency.localizedSymbol(l10n.isArabic)})',
             ),
             trailing: const Icon(Icons.navigate_next),
             onTap: () => _pickCurrency(context, themeProvider),
           ),
           const Divider(indent: 72),
 
-          const _SectionHeader('الذكاء الاصطناعي والبيانات'),
+          _SectionHeader(l10n.sectionAiAndData),
           ListTile(
             leading: const CircleAvatar(
               backgroundColor: Color(0xFF00897B),
               child: Icon(Icons.auto_awesome, color: Colors.white, size: 20),
             ),
-            title: const Text('إعدادات اتصال المساعد الذكي'),
+            title: Text(l10n.aiSettingsTitle),
             subtitle: Text(
               ApiConfig.useProxy
-                  ? 'متصل عبر خادم وسيط (Proxy)'
+                  ? l10n.aiProxyActive
                   : (ApiConfig.isApiKeySet
-                      ? 'متصل بمفتاح شخصي للتطوير'
-                      : 'الوضع المحلي بدون إنترنت'),
+                      ? l10n.aiKeyActive
+                      : l10n.aiOfflineMode),
             ),
             trailing: const Icon(Icons.navigate_next),
             onTap: () => _openAiSettingsDialog(context),
@@ -140,41 +193,34 @@ class SettingsScreen extends StatelessWidget {
               backgroundColor: Colors.blueGrey,
               child: Icon(Icons.backup_outlined, color: Colors.white, size: 20),
             ),
-            title: const Text('نسخ احتياطي واستعادة (JSON)'),
-            subtitle: const Text('تصدير أو استيراد بياناتك محلياً'),
+            title: Text(l10n.backupTitle),
+            subtitle: Text(l10n.backupSub),
             trailing: const Icon(Icons.navigate_next),
             onTap: () => _openBackupSheet(context),
           ),
           const Divider(indent: 72),
 
-          const _SectionHeader('النظام'),
+          _SectionHeader(l10n.sectionSystem),
           ListTile(
             leading: const CircleAvatar(
               backgroundColor: AppTheme.expenseColor,
               child: Icon(Icons.logout, color: Colors.white, size: 20),
             ),
-            title: const Text(
-              'تسجيل الخروج',
-              style: TextStyle(color: AppTheme.expenseColor),
+            title: Text(
+              l10n.logout,
+              style: const TextStyle(color: AppTheme.expenseColor),
             ),
-            subtitle: const Text('الخروج من الجلسة الحالية مع حفظ بياناتك'),
+            subtitle: Text(l10n.logoutSub),
             onTap: () => _confirmLogout(context),
           ),
 
-          const _SectionHeader('فريق التطوير'),
-          const _DeveloperTile(name: 'م. مهند هاني', role: 'مطور التطبيق'),
-          const Divider(indent: 72),
-          const _DeveloperTile(name: 'م. هادي محمد', role: 'مطور التطبيق'),
-          const Divider(indent: 72),
-          const _DeveloperTile(name: 'م. محمد عدنان', role: 'مطور التطبيق'),
-
-          const SizedBox(height: 20),
+          const SizedBox(height: 24),
           Center(
             child: Column(
               children: [
-                const Text(
-                  'رصيدي',
-                  style: TextStyle(
+                Text(
+                  l10n.appName,
+                  style: const TextStyle(
                     color: AppTheme.primaryColor,
                     fontWeight: FontWeight.bold,
                     fontSize: 16,
@@ -182,14 +228,14 @@ class SettingsScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'الإصدار 2.0.0',
+                  l10n.versionLabel,
                   style: TextStyle(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                     fontSize: 12,
                   ),
                 ),
                 Text(
-                  'إدارة المصروفات والميزانية بذكاء',
+                  l10n.appTagline,
                   style: TextStyle(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                     fontSize: 12,
@@ -204,16 +250,67 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  String _themeModeLabel(ThemeMode mode) => switch (mode) {
-        ThemeMode.dark => 'الوضع الداكن',
-        ThemeMode.light => 'الوضع الفاتح',
-        ThemeMode.system => 'تلقائي حسب النظام',
+  String _themeModeLabel(AppLocalizations l10n, ThemeMode mode) =>
+      switch (mode) {
+        ThemeMode.dark => l10n.themeDark,
+        ThemeMode.light => l10n.themeLight,
+        ThemeMode.system => l10n.themeSystem,
       };
+
+  Future<void> _syncNow(BuildContext context) async {
+    final l10n = context.l10n;
+    final ok = await SessionHelper.syncWithCloud(context);
+    if (!context.mounted) return;
+    final err = context.read<ThemeProvider>().lastSyncError;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: ok ? AppTheme.incomeColor : AppTheme.expenseColor,
+        content: Text(
+          ok ? l10n.syncedSuccessfully : (err ?? l10n.cloudSignInRequiredToSync),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickLanguage(
+    BuildContext context,
+    ThemeProvider provider,
+  ) async {
+    final l10n = context.l10n;
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetCtx) => SafeArea(
+        child: RadioGroup<String>(
+          groupValue: provider.locale.languageCode,
+          onChanged: (code) {
+            if (code != null) {
+              provider.setLanguageCode(code);
+              Navigator.pop(sheetCtx);
+            }
+          },
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              RadioListTile<String>(
+                value: 'ar',
+                title: Text('${l10n.arabic} (العربية)'),
+              ),
+              RadioListTile<String>(
+                value: 'en',
+                title: Text('${l10n.english} (English)'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   Future<void> _pickThemeMode(
     BuildContext context,
     ThemeProvider provider,
   ) async {
+    final l10n = context.l10n;
     await showModalBottomSheet<void>(
       context: context,
       builder: (sheetCtx) => SafeArea(
@@ -225,20 +322,20 @@ class SettingsScreen extends StatelessWidget {
               Navigator.pop(sheetCtx);
             }
           },
-          child: const Column(
+          child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               RadioListTile<ThemeMode>(
                 value: ThemeMode.system,
-                title: Text('تلقائي حسب النظام'),
+                title: Text(l10n.themeSystem),
               ),
               RadioListTile<ThemeMode>(
                 value: ThemeMode.light,
-                title: Text('الوضع الفاتح'),
+                title: Text(l10n.themeLight),
               ),
               RadioListTile<ThemeMode>(
                 value: ThemeMode.dark,
-                title: Text('الوضع الداكن'),
+                title: Text(l10n.themeDark),
               ),
             ],
           ),
@@ -251,6 +348,7 @@ class SettingsScreen extends StatelessWidget {
     BuildContext context,
     ThemeProvider provider,
   ) async {
+    final isArabic = context.l10n.isArabic;
     await showModalBottomSheet<void>(
       context: context,
       builder: (sheetCtx) => SafeArea(
@@ -259,10 +357,10 @@ class SettingsScreen extends StatelessWidget {
           children: AppCurrency.values.map((c) {
             final selected = provider.currency == c;
             return ListTile(
-              title: Text(c.fullName),
+              title: Text(c.localizedFullName(isArabic)),
               subtitle: Text(c.code),
               trailing: Text(
-                c.symbol,
+                c.localizedSymbol(isArabic),
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
                   color: selected ? AppTheme.primaryColor : null,
@@ -280,6 +378,13 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
+  Future<void> _openCloudSettingsDialog(BuildContext context) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => const _CloudCredentialsDialog(),
+    );
+  }
+
   Future<void> _openAiSettingsDialog(BuildContext context) async {
     await showDialog<void>(
       context: context,
@@ -288,8 +393,10 @@ class SettingsScreen extends StatelessWidget {
   }
 
   Future<void> _openBackupSheet(BuildContext context) async {
+    final l10n = context.l10n;
     final repo = context.read<AppRepository>();
     final userId = context.read<AuthProvider>().activeUserId;
+    final isCloudUser = context.read<AuthProvider>().isCloudUser;
 
     await showModalBottomSheet<void>(
       context: context,
@@ -299,25 +406,25 @@ class SettingsScreen extends StatelessWidget {
           children: [
             ListTile(
               leading: const Icon(Icons.copy_all_outlined),
-              title: const Text('نسخ نسخة احتياطية (JSON)'),
-              subtitle: const Text('تُنسخ بياناتك إلى الحافظة لحفظها بأمان'),
+              title: Text(l10n.copyBackupTitle),
+              subtitle: Text(l10n.copyBackupSub),
               onTap: () async {
                 final json = repo.exportUserBackupJson(userId);
                 await Clipboard.setData(ClipboardData(text: json));
                 if (!sheetCtx.mounted) return;
                 Navigator.pop(sheetCtx);
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
+                  SnackBar(
                     backgroundColor: AppTheme.incomeColor,
-                    content: Text('تم نسخ النسخة الاحتياطية إلى الحافظة'),
+                    content: Text(l10n.backupCopied),
                   ),
                 );
               },
             ),
             ListTile(
               leading: const Icon(Icons.restore_outlined),
-              title: const Text('استعادة من الحافظة (JSON)'),
-              subtitle: const Text('استيراد نسخة احتياطية محفوظة مسبقاً'),
+              title: Text(l10n.restoreBackupTitle),
+              subtitle: Text(l10n.restoreBackupSub),
               onTap: () async {
                 Navigator.pop(sheetCtx);
                 final data = await Clipboard.getData(Clipboard.kTextPlain);
@@ -325,7 +432,7 @@ class SettingsScreen extends StatelessWidget {
                 if (!context.mounted) return;
                 if (text.trim().isEmpty) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('الحافظة فارغة')),
+                    SnackBar(content: Text(l10n.clipboardEmpty)),
                   );
                   return;
                 }
@@ -333,18 +440,22 @@ class SettingsScreen extends StatelessWidget {
                 if (!context.mounted) return;
                 if (ok) {
                   context.read<ThemeProvider>().reload();
-                  SessionHelper.loadAllForUser(context, userId);
+                  SessionHelper.loadAllForUser(
+                    context,
+                    userId,
+                    isCloudUser: isCloudUser,
+                  );
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
+                    SnackBar(
                       backgroundColor: AppTheme.incomeColor,
-                      content: Text('تم استعادة النسخة الاحتياطية بنجاح'),
+                      content: Text(l10n.backupRestored),
                     ),
                   );
                 } else {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
+                    SnackBar(
                       backgroundColor: AppTheme.expenseColor,
-                      content: Text('ملف النسخة الاحتياطية غير صالح'),
+                      content: Text(l10n.backupInvalid),
                     ),
                   );
                 }
@@ -357,20 +468,21 @@ class SettingsScreen extends StatelessWidget {
   }
 
   Future<void> _confirmLogout(BuildContext context) async {
+    final l10n = context.l10n;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
-        title: const Text('تسجيل الخروج'),
-        content: const Text('هل أنت متأكد من تسجيل الخروج من الجلسة الحالية؟'),
+        title: Text(l10n.logout),
+        content: Text(l10n.logoutConfirm),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogCtx, false),
-            child: const Text('إلغاء'),
+            child: Text(l10n.cancel),
           ),
           TextButton(
             style: TextButton.styleFrom(foregroundColor: AppTheme.expenseColor),
             onPressed: () => Navigator.pop(dialogCtx, true),
-            child: const Text('تسجيل الخروج'),
+            child: Text(l10n.logout),
           ),
         ],
       ),
@@ -409,21 +521,93 @@ class _SectionHeader extends StatelessWidget {
   }
 }
 
-class _DeveloperTile extends StatelessWidget {
-  final String name;
-  final String role;
+class _CloudCredentialsDialog extends StatefulWidget {
+  const _CloudCredentialsDialog();
 
-  const _DeveloperTile({required this.name, required this.role});
+  @override
+  State<_CloudCredentialsDialog> createState() =>
+      _CloudCredentialsDialogState();
+}
+
+class _CloudCredentialsDialogState extends State<_CloudCredentialsDialog> {
+  final _urlController = TextEditingController();
+  final _keyController = TextEditingController();
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final theme = context.read<ThemeProvider>();
+    _urlController.text = theme.runtimeSupabaseUrl;
+    _keyController.text = theme.runtimeSupabaseAnonKey;
+  }
+
+  @override
+  void dispose() {
+    _urlController.dispose();
+    _keyController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
-      leading: CircleAvatar(
-        backgroundColor: AppTheme.primaryColor.withValues(alpha: 0.14),
-        child: const Icon(Icons.person, color: AppTheme.primaryColor, size: 20),
+    final l10n = context.l10n;
+    return AlertDialog(
+      title: Text(l10n.cloudSettingsTitle),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(l10n.cloudSettingsDesc, style: const TextStyle(fontSize: 12)),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _urlController,
+              textDirection: TextDirection.ltr,
+              decoration: InputDecoration(
+                labelText: l10n.supabaseUrlLabel,
+                hintText: 'https://xxxx.supabase.co',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _keyController,
+              obscureText: true,
+              textDirection: TextDirection.ltr,
+              decoration: InputDecoration(
+                labelText: l10n.supabaseKeyLabel,
+                hintText: 'eyJhbGciOi...',
+              ),
+            ),
+          ],
+        ),
       ),
-      title: Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
-      subtitle: Text(role),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          onPressed: _saving
+              ? null
+              : () async {
+                  setState(() => _saving = true);
+                  await context.read<ThemeProvider>().saveSupabaseSettings(
+                        url: _urlController.text,
+                        anonKey: _keyController.text,
+                      );
+                  if (!context.mounted) return;
+                  Navigator.pop(context);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      backgroundColor: AppTheme.incomeColor,
+                      content: Text(l10n.cloudSettingsSaved),
+                    ),
+                  );
+                },
+          child: Text(l10n.save),
+        ),
+      ],
     );
   }
 }
@@ -456,23 +640,21 @@ class _AiCredentialsDialogState extends State<_AiCredentialsDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return AlertDialog(
-      title: const Text('إعدادات المساعد الذكي'),
+      title: Text(l10n.aiSettingsTitle),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'للإنتاج، يُنصح بوضع رابط خادم وسيط (Proxy URL). للتجربة الشخصية المحلية يمكنك إدخال مفتاح Gemini هنا (يُحفظ على جهازك فقط).',
-              style: TextStyle(fontSize: 12),
-            ),
+            Text(l10n.aiDialogDesc, style: const TextStyle(fontSize: 12)),
             const SizedBox(height: 14),
             TextField(
               controller: _proxyController,
               textDirection: TextDirection.ltr,
-              decoration: const InputDecoration(
-                labelText: 'رابط الخادم الوسيط (اختياري)',
+              decoration: InputDecoration(
+                labelText: l10n.proxyUrlLabel,
                 hintText: 'https://your-proxy.workers.dev',
               ),
             ),
@@ -481,8 +663,8 @@ class _AiCredentialsDialogState extends State<_AiCredentialsDialog> {
               controller: _apiKeyController,
               obscureText: true,
               textDirection: TextDirection.ltr,
-              decoration: const InputDecoration(
-                labelText: 'مفتاح Gemini API (للتطوير الشخصي)',
+              decoration: InputDecoration(
+                labelText: l10n.geminiKeyLabel,
                 hintText: 'AIza...',
               ),
             ),
@@ -492,7 +674,7 @@ class _AiCredentialsDialogState extends State<_AiCredentialsDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('إلغاء'),
+          child: Text(l10n.cancel),
         ),
         FilledButton(
           onPressed: () async {
@@ -503,13 +685,13 @@ class _AiCredentialsDialogState extends State<_AiCredentialsDialog> {
             if (!context.mounted) return;
             Navigator.pop(context);
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
+              SnackBar(
                 backgroundColor: AppTheme.incomeColor,
-                content: Text('تم حفظ إعدادات الذكاء الاصطناعي'),
+                content: Text(l10n.aiSettingsSaved),
               ),
             );
           },
-          child: const Text('حفظ'),
+          child: Text(l10n.save),
         ),
       ],
     );

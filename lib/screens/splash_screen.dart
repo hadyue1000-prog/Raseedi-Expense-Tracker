@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../config/app_theme.dart';
+import '../core/l10n/app_localizations.dart';
 import '../core/utils/session_helper.dart';
 import '../providers/auth_provider.dart';
 import '../providers/theme_provider.dart';
@@ -46,7 +47,11 @@ class _SplashScreenState extends State<SplashScreen> {
     if (!themeProvider.onboardingSeen) {
       destination = const OnboardingScreen();
     } else if (authProvider.isLoggedIn) {
-      SessionHelper.loadAllForUser(context, authProvider.activeUserId);
+      SessionHelper.loadAllForUser(
+        context,
+        authProvider.activeUserId,
+        isCloudUser: authProvider.isCloudUser,
+      );
       destination = const MainShellScreen();
     } else {
       destination = const LoginScreen();
@@ -60,6 +65,7 @@ class _SplashScreenState extends State<SplashScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return Scaffold(
       backgroundColor: AppTheme.primaryColor,
       body: Center(
@@ -83,18 +89,19 @@ class _SplashScreenState extends State<SplashScreen> {
                 ),
               ),
               const SizedBox(height: 20),
-              const Text(
-                'رصيدي',
-                style: TextStyle(
+              Text(
+                l10n.appName,
+                style: const TextStyle(
                   color: Colors.white,
                   fontSize: 38,
                   fontWeight: FontWeight.bold,
                 ),
               ),
               const SizedBox(height: 8),
-              const Text(
-                'إدارة مصروفاتك وميزانيتك بذكاء',
-                style: TextStyle(
+              Text(
+                l10n.appTagline,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
                   color: Colors.white70,
                   fontSize: 16,
                 ),

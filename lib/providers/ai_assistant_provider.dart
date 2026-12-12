@@ -13,6 +13,7 @@ import '../services/offline_transaction_parser.dart';
 /// سياق مالي شامل يُمرّر للمساعد الذكي ليعطي إجابات دقيقة دون هلوسة.
 class AiFinancialContext {
   final AppCurrency currency;
+  final bool isArabic;
   final DateTime selectedMonth;
   final double monthlyIncome;
   final double monthlyExpense;
@@ -25,6 +26,7 @@ class AiFinancialContext {
 
   const AiFinancialContext({
     required this.currency,
+    this.isArabic = true,
     required this.selectedMonth,
     required this.monthlyIncome,
     required this.monthlyExpense,
@@ -92,20 +94,23 @@ class AiAssistantProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  void ensureWelcomeMessage() {
+  void ensureWelcomeMessage({bool isArabic = true}) {
     if (_messages.isEmpty) {
-      _messages = [_buildWelcomeMessage()];
+      _messages = [_buildWelcomeMessage(isArabic: isArabic)];
       notifyListeners();
     }
   }
 
-  ChatMessage _buildWelcomeMessage() {
+  ChatMessage _buildWelcomeMessage({bool isArabic = true}) {
     return ChatMessage(
       id: _uuid.v4(),
-      text:
-          'أهلاً بك في رصيدي! أنا مساعدك المالي الذكي.\n'
-          'أخبرني بما صرفته أو استلمته باللهجة العادية (مثلاً: «اتغديت ب 1500 وركبت باص ب 300») '
-          'وسأجهّزها لك للحفظ فوراً، أو اسألني لتحليل مصروفاتك هذا الشهر.',
+      text: isArabic
+          ? 'أهلاً بك في رصيدي! أنا مساعدك المالي الذكي.\n'
+              'أخبرني بما صرفته أو استلمته باللهجة العادية (مثلاً: «اتغديت ب 1500 وركبت باص ب 300») '
+              'وسأجهّزها لك للحفظ فوراً، أو اسألني لتحليل مصروفاتك هذا الشهر.'
+          : 'Welcome to Rasidy! I am your smart financial assistant.\n'
+              'Tell me what you spent or received naturally (e.g. "Spent 1500 on lunch and 300 on bus") '
+              'and I will prepare it to save, or ask me to analyze your monthly spending.',
       isUser: false,
     );
   }
@@ -239,9 +244,14 @@ class AiAssistantProvider extends ChangeNotifier {
     );
 
     final replyText = parsed.isNotEmpty
-        ? 'تم التحليل محلياً (بدون اتصال Gemini). راجع التفاصيل واضغط «حفظ»:'
-        : 'المساعد السحابي غير مفعّل حالياً، ولم أجد مبلغاً في رسالتك لتسجيله محلياً.\n'
-            'جرّب كتابة عملية تحتوي على رقم (مثل: «اتغديت ب 1500») أو أضف إعدادات Gemini من شاشة الإعدادات.';
+        ? (ctx.isArabic
+            ? 'تم التحليل محلياً (بدون اتصال Gemini). راجع التفاصيل واضغط «حفظ»:'
+            : 'Parsed locally (offline mode). Review and tap Save:')
+        : (ctx.isArabic
+            ? 'المساعد السحابي غير مفعّل حالياً، ولم أجد مبلغاً في رسالتك لتسجيله محلياً.\n'
+                'جرّب كتابة عملية تحتوي على رقم (مثل: «اتغديت ب 1500») أو أضف إعدادات Gemini من شاشة الإعدادات.'
+            : 'Cloud AI is not configured yet, and no amount was detected to log offline.\n'
+                'Try writing a transaction with a number (e.g. "Lunch 1500") or configure Gemini in Settings.');
 
     if (epoch != _requestEpoch) return;
 
@@ -276,12 +286,12 @@ class AiAssistantProvider extends ChangeNotifier {
     await sendMessage(_lastUserText, financialContext: _lastContext!);
   }
 
-  Future<void> clearChat() async {
+  Future<void> clearChat({bool isArabic = true}) async {
     _requestEpoch++;
     _isLoading = false;
     _errorMessage = '';
     _lastUserText = '';
-    _messages = [_buildWelcomeMessage()];
+    _messages = [_buildWelcomeMessage(isArabic: isArabic)];
     await _repository.saveChatMessages(_userId, _messages);
     notifyListeners();
   }
@@ -341,14 +351,15 @@ class AiAssistantProvider extends ChangeNotifier {
   }
 
   String _buildSystemInstruction(AiFinancialContext ctx) {
-    final cur = ctx.currency.symbol;
-    final monthLabel = DateFormatter.formatMonthYear(ctx.selectedMonth);
+    final cur = ctx.currency.localizedSymbol(ctx.isArabic);
+    final monthLabel =
+        DateFormatter.formatMonthYear(ctx.selectedMonth, isArabic: ctx.isArabic);
     final budgetUsage = ctx.monthlyBudget > 0
         ? '${((ctx.monthlyExpense / ctx.monthlyBudget) * 100).toStringAsFixed(1)}%'
-        : 'لم تُحدد ميزانية بعد';
+        : (ctx.isArabic ? 'لم تُحدد ميزانية بعد' : 'No budget set');
 
     final categoriesBreakdown = ctx.spendingByCategory.isEmpty
-        ? 'لا توجد مصروفات هذا الشهر بعد.'
+        ? (ctx.isArabic ? 'لا توجد مصروفات هذا الشهر بعد.' : 'No expenses this month yet.')
         : ctx.spendingByCategory.entries
             .map(
               (e) =>
@@ -357,17 +368,22 @@ class AiAssistantProvider extends ChangeNotifier {
             .join('\n');
 
     final recentList = ctx.recentTransactions.isEmpty
-        ? 'لا توجد عمليات مسجلة بعد.'
+        ? (ctx.isArabic ? 'لا توجد عمليات مسجلة بعد.' : 'No transactions recorded yet.')
         : ctx.recentTransactions.take(8).map((t) {
             final sign = t.type == TransactionType.income ? '+' : '-';
-            return '- [${DateFormatter.formatShortDate(t.date)}] ${t.title} (${t.category}): $sign${CurrencyFormatter.formatNumber(t.amount)} $cur';
+            return '- [${DateFormatter.formatShortDate(t.date, isArabic: ctx.isArabic)}] ${t.title} (${t.category}): $sign${CurrencyFormatter.formatNumber(t.amount)} $cur';
           }).join('\n');
 
-    return '''
-أنت «رصيدي»، مساعد مالي عربي ذكي وعملي وودود، تساعد المستخدم على متابعة مصروفاته وميزانيته بدقة.
-التزم بالإجابة بالعربية بأسلوب مختصر ومفيد وبناءً على البيانات الحقيقية أدناه فقط (لا تخترع أرقاماً غير موجودة).
+    final langDirective = ctx.isArabic
+        ? 'التزم بالإجابة باللغة العربية بأسلوب مختصر ومفيد.'
+        : 'Respond concisely and helpfully in English.';
 
-بيانات المستخدم لشهر ($monthLabel) بعملة (${ctx.currency.fullName} / $cur):
+    return '''
+أنت «رصيدي» (Rasidy)، مساعد مالي ذكي وعملي تساعد المستخدم على متابعة مصروفاته وميزانيته بدقة.
+$langDirective
+استند في إجاباتك على البيانات الحقيقية أدناه فقط ولا تخترع أرقاماً غير موجودة.
+
+بيانات المستخدم لشهر ($monthLabel) بعملة (${ctx.currency.localizedFullName(ctx.isArabic)} / $cur):
 - الرصيد الإجمالي الحالي: ${CurrencyFormatter.formatNumber(ctx.totalBalance)} $cur
 - دخل هذا الشهر: ${CurrencyFormatter.formatNumber(ctx.monthlyIncome)} $cur
 - مصروفات هذا الشهر: ${CurrencyFormatter.formatNumber(ctx.monthlyExpense)} $cur
@@ -379,11 +395,11 @@ $categoriesBreakdown
 آخر العمليات المسجلة:
 $recentList
 
-تصنيفات المصروفات المتاحة لدى المستخدم: ${ctx.expenseCategories.join('، ')}
-تصنيفات الدخل المتاحة لدى المستخدم: ${ctx.incomeCategories.join('، ')}
+تصنيفات المصروفات المتاحة (استخدم الاسم المخزن بالضبط في حقل category): ${ctx.expenseCategories.join(', ')}
+تصنيفات الدخل المتاحة (استخدم الاسم المخزن بالضبط في حقل category): ${ctx.incomeCategories.join(', ')}
 
-قواعد تسجيل العمليات (مهم جداً):
-إذا ذكرت رسالة المستخدم عملية مالية واحدة أو أكثر (صرف أو دخل)، اكتب رداً ودوداً قصيراً ثم أضف في نهاية الرد كتلة JSON واحدة فقط بالتنسيق التالي (واختر التصنيف من قوائم المستخدم أعلاه):
+قواعد تسجيل العمليات:
+إذا ذكرت رسالة المستخدم عملية مالية واحدة أو أكثر، اكتب رداً قصيراً ثم أضف في نهاية الرد كتلة JSON واحدة فقط بالتنسيق التالي:
 ```json
 {
   "transactions": [
@@ -397,7 +413,7 @@ $recentList
   ]
 }
 ```
-- إذا لم تتضمن الرسالة تسجيل عملية مالية جديدة، لا تضف أي JSON نهائياً.
+إذا لم تتضمن الرسالة تسجيل عملية مالية جديدة، لا تضف أي JSON نهائياً.
 ''';
   }
 

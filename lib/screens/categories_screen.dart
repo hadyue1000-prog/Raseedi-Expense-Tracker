@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../config/app_theme.dart';
+import '../core/l10n/app_localizations.dart';
 import '../core/utils/currency_formatter.dart';
 import '../models/category_model.dart';
 import '../models/transaction_model.dart';
@@ -45,23 +46,22 @@ class _CategoriesScreenState extends State<CategoriesScreen>
   }
 
   Future<void> _confirmDelete(CategoryModel category) async {
+    final l10n = context.l10n;
+    final displayName = l10n.localizeCategoryName(category.name);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
-        title: const Text('حذف التصنيف'),
-        content: Text(
-          'هل أنت متأكد من حذف تصنيف «${category.name}»؟\n'
-          'سيتم نقل أي عمليات مرتبطة به إلى تصنيف «أخرى».',
-        ),
+        title: Text(l10n.deleteCategoryTitle),
+        content: Text(l10n.deleteCategoryBody(displayName)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogCtx, false),
-            child: const Text('إلغاء'),
+            child: Text(l10n.cancel),
           ),
           TextButton(
             style: TextButton.styleFrom(foregroundColor: AppTheme.expenseColor),
             onPressed: () => Navigator.pop(dialogCtx, true),
-            child: const Text('حذف'),
+            child: Text(l10n.delete),
           ),
         ],
       ),
@@ -76,13 +76,14 @@ class _CategoriesScreenState extends State<CategoriesScreen>
       await txProvider.reassignCategory(category.name, 'أخرى');
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('تم حذف تصنيف «${category.name}»')),
+        SnackBar(content: Text(l10n.deletedCategoryMsg(displayName))),
       );
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final categoryProvider = context.watch<CategoryProvider>();
     final transProvider = context.watch<TransactionProvider>();
     final currency = context.watch<ThemeProvider>().currency;
@@ -91,22 +92,28 @@ class _CategoriesScreenState extends State<CategoriesScreen>
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('إدارة التصنيفات'),
+        title: Text(l10n.manageCategories),
         bottom: TabBar(
           controller: _tabController,
           labelColor: Colors.white,
           unselectedLabelColor: Colors.white70,
           indicatorColor: Colors.white,
           tabs: [
-            Tab(text: 'المصروفات (${categoryProvider.expenseCategories.length})'),
-            Tab(text: 'الدخل (${categoryProvider.incomeCategories.length})'),
+            Tab(
+              text:
+                  '${l10n.expenses} (${categoryProvider.expenseCategories.length})',
+            ),
+            Tab(
+              text:
+                  '${l10n.income} (${categoryProvider.incomeCategories.length})',
+            ),
           ],
         ),
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _openCategoryDialog(),
         icon: const Icon(Icons.add),
-        label: const Text('تصنيف جديد'),
+        label: Text(l10n.newCategory),
       ),
       body: TabBarView(
         controller: _tabController,
@@ -131,6 +138,7 @@ class _CategoriesScreenState extends State<CategoriesScreen>
     required Map<String, double> totalsMap,
     required AppCurrency currency,
   }) {
+    final l10n = context.l10n;
     return GridView.builder(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 92),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
@@ -149,7 +157,8 @@ class _CategoriesScreenState extends State<CategoriesScreen>
           borderRadius: BorderRadius.circular(16),
           child: InkWell(
             borderRadius: BorderRadius.circular(16),
-            onTap: cat.isCustom ? () => _openCategoryDialog(existing: cat) : null,
+            onTap:
+                cat.isCustom ? () => _openCategoryDialog(existing: cat) : null,
             child: Container(
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(16),
@@ -166,7 +175,7 @@ class _CategoriesScreenState extends State<CategoriesScreen>
                           Icon(cat.icon, color: cat.color, size: 32),
                           const SizedBox(height: 8),
                           Text(
-                            cat.name,
+                            l10n.localizeCategoryName(cat.name),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -177,7 +186,7 @@ class _CategoriesScreenState extends State<CategoriesScreen>
                           ),
                           const SizedBox(height: 3),
                           Text(
-                            cat.description,
+                            l10n.localizeCategoryDescription(cat.description),
                             textAlign: TextAlign.center,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
@@ -191,7 +200,11 @@ class _CategoriesScreenState extends State<CategoriesScreen>
                           if (spent > 0) ...[
                             const SizedBox(height: 4),
                             Text(
-                              CurrencyFormatter.format(spent, currency),
+                              CurrencyFormatter.format(
+                                spent,
+                                currency,
+                                isArabic: l10n.isArabic,
+                              ),
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.bold,
@@ -208,7 +221,7 @@ class _CategoriesScreenState extends State<CategoriesScreen>
                       top: 2,
                       end: 2,
                       child: IconButton(
-                        tooltip: 'حذف التصنيف',
+                        tooltip: l10n.delete,
                         icon: const Icon(
                           Icons.close,
                           size: 18,
@@ -230,9 +243,9 @@ class _CategoriesScreenState extends State<CategoriesScreen>
                           color: cat.color.withValues(alpha: 0.85),
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        child: const Text(
-                          'مخصص',
-                          style: TextStyle(
+                        child: Text(
+                          l10n.customBadge,
+                          style: const TextStyle(
                             color: Colors.white,
                             fontSize: 9,
                             fontWeight: FontWeight.bold,
@@ -250,7 +263,6 @@ class _CategoriesScreenState extends State<CategoriesScreen>
   }
 }
 
-/// نافذة مستقلة مع dispose سليم لمتحكمات النص (بدون تسريب ذاكرة).
 class _CategoryFormDialog extends StatefulWidget {
   final TransactionType type;
   final CategoryModel? existing;
@@ -367,9 +379,10 @@ class _CategoryFormDialogState extends State<_CategoryFormDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final isEdit = widget.existing != null;
     return AlertDialog(
-      title: Text(isEdit ? 'تعديل التصنيف' : 'إضافة تصنيف جديد'),
+      title: Text(isEdit ? l10n.editCategoryTitle : l10n.addCategoryTitle),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -378,8 +391,8 @@ class _CategoryFormDialogState extends State<_CategoryFormDialog> {
             TextField(
               controller: _nameController,
               decoration: InputDecoration(
-                labelText: 'اسم التصنيف',
-                hintText: 'مثال: رياضة، هدايا',
+                labelText: l10n.categoryName,
+                hintText: l10n.categoryNameHint,
                 errorText: _errorText,
               ),
               onChanged: (_) => setState(() => _errorText = null),
@@ -387,15 +400,15 @@ class _CategoryFormDialogState extends State<_CategoryFormDialog> {
             const SizedBox(height: 12),
             TextField(
               controller: _descController,
-              decoration: const InputDecoration(
-                labelText: 'الوصف (اختياري)',
-                hintText: 'مثال: اشتراك النادي الرياضي',
+              decoration: InputDecoration(
+                labelText: l10n.descriptionOptional,
+                hintText: l10n.descriptionHint,
               ),
             ),
             const SizedBox(height: 16),
-            const Text(
-              'اختر اللون',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+            Text(
+              l10n.chooseColor,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
             ),
             const SizedBox(height: 8),
             Wrap(
@@ -432,9 +445,9 @@ class _CategoryFormDialogState extends State<_CategoryFormDialog> {
               }).toList(),
             ),
             const SizedBox(height: 16),
-            const Text(
-              'اختر الأيقونة',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+            Text(
+              l10n.chooseIcon,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
             ),
             const SizedBox(height: 8),
             Wrap(
@@ -477,11 +490,11 @@ class _CategoryFormDialogState extends State<_CategoryFormDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('إلغاء'),
+          child: Text(l10n.cancel),
         ),
         FilledButton(
           onPressed: _submit,
-          child: Text(isEdit ? 'حفظ' : 'إضافة'),
+          child: Text(isEdit ? l10n.save : l10n.add),
         ),
       ],
     );

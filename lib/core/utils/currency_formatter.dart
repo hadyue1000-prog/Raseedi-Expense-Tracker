@@ -1,17 +1,31 @@
 import 'package:intl/intl.dart';
 
 enum AppCurrency {
-  yer('YER', 'ريال يمني', 'ر.ي'),
-  sar('SAR', 'ريال سعودي', 'ر.س'),
-  aed('AED', 'درهم إماراتي', 'د.إ'),
-  egp('EGP', 'جنيه مصري', 'ج.م'),
-  usd('USD', 'دولار أمريكي', r'$');
+  yer('YER', 'ريال يمني', 'Yemeni Rial', 'ر.ي', 'YER'),
+  sar('SAR', 'ريال سعودي', 'Saudi Riyal', 'ر.س', 'SAR'),
+  aed('AED', 'درهم إماراتي', 'UAE Dirham', 'د.إ', 'AED'),
+  egp('EGP', 'جنيه مصري', 'Egyptian Pound', 'ج.م', 'EGP'),
+  usd('USD', 'دولار أمريكي', 'US Dollar', r'$', r'$');
 
   final String code;
-  final String fullName;
-  final String symbol;
+  final String fullNameAr;
+  final String fullNameEn;
+  final String symbolAr;
+  final String symbolEn;
 
-  const AppCurrency(this.code, this.fullName, this.symbol);
+  const AppCurrency(
+    this.code,
+    this.fullNameAr,
+    this.fullNameEn,
+    this.symbolAr,
+    this.symbolEn,
+  );
+
+  String get fullName => fullNameAr;
+  String get symbol => symbolAr;
+
+  String localizedFullName(bool isArabic) => isArabic ? fullNameAr : fullNameEn;
+  String localizedSymbol(bool isArabic) => isArabic ? symbolAr : symbolEn;
 
   static AppCurrency fromCode(String? code) {
     return AppCurrency.values.firstWhere(
@@ -52,7 +66,6 @@ class CurrencyFormatter {
     '،': '',
   };
 
-  /// يحول الأرقام العربية/الفارسية والفاصلة العشرية العربية إلى صيغة رقمية صالحة.
   static String normalizeNumerals(String input) {
     final buffer = StringBuffer();
     for (final rune in input.runes) {
@@ -62,42 +75,40 @@ class CurrencyFormatter {
     return buffer.toString().replaceAll(',', '').trim();
   }
 
-  /// يحلل النص إلى مبلغ رقمي مع دعم الأرقام العربية والفواصل.
   static double? parseAmount(String input) {
     final normalized = normalizeNumerals(input);
     if (normalized.isEmpty) return null;
     final value = double.tryParse(normalized);
     if (value == null || value.isNaN || value.isInfinite) return null;
-    // تقريب لمنزلتين لتفادي أخطاء العائم
     return double.parse(value.toStringAsFixed(2));
   }
 
-  /// يعرض الرقم بفواصل الآلاف بدون أصفار عشرية زائدة (مثل: 10,000 أو 1,500.5).
   static String formatNumber(double amount) {
     if (amount.isNaN || amount.isInfinite) return '0';
-    // تجنّب -0
     final clean = amount.abs() < 0.005 ? 0.0 : amount;
     return _numberFormat.format(clean);
   }
 
-  /// يعرض المبلغ متبوعاً برمز العملة الموحّد (مثال: 10,000 ر.ي).
   static String format(
     double amount,
     AppCurrency currency, {
     bool useFullName = false,
+    bool isArabic = true,
   }) {
     final formatted = formatNumber(amount);
-    final label = useFullName ? currency.fullName : currency.symbol;
+    final label = useFullName
+        ? currency.localizedFullName(isArabic)
+        : currency.localizedSymbol(isArabic);
     return '$formatted $label';
   }
 
-  /// يعرض المبلغ مع إشارة + أو - للعمليات.
   static String formatSigned(
     double amount,
     AppCurrency currency, {
     required bool isIncome,
+    bool isArabic = true,
   }) {
     final sign = isIncome ? '+' : '-';
-    return '$sign${formatNumber(amount.abs())} ${currency.symbol}';
+    return '$sign${formatNumber(amount.abs())} ${currency.localizedSymbol(isArabic)}';
   }
 }

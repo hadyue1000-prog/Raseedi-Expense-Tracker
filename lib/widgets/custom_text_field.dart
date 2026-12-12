@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/l10n/app_localizations.dart';
 
 /// حقل إدخال موحّد متوافق مع Form وRTL مع زر إظهار/إخفاء كلمة المرور تلقائياً.
 class CustomTextField extends StatefulWidget {
@@ -69,7 +70,9 @@ class _CustomTextFieldState extends State<CustomTextField> {
                 widget.prefixIcon != null ? Icon(widget.prefixIcon) : null,
             suffixIcon: widget.obscureText
                 ? IconButton(
-                    tooltip: _obscured ? 'إظهار كلمة المرور' : 'إخفاء كلمة المرور',
+                    tooltip: _obscured
+                        ? context.l10n.showPassword
+                        : context.l10n.hidePassword,
                     icon: Icon(
                       _obscured
                           ? Icons.visibility_outlined

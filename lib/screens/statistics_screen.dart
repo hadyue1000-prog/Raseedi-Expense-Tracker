@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../config/app_theme.dart';
+import '../core/l10n/app_localizations.dart';
 import '../core/utils/currency_formatter.dart';
 import '../models/transaction_model.dart';
 import '../providers/budget_provider.dart';
@@ -26,6 +27,7 @@ class StatisticsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final theme = Theme.of(context);
     final currency = context.watch<ThemeProvider>().currency;
     final transProvider = context.watch<TransactionProvider>();
@@ -49,7 +51,7 @@ class StatisticsScreen extends StatelessWidget {
           categoryProvider.findByName(entry.key, TransactionType.expense);
       slices.add(
         ChartSlice(
-          label: entry.key,
+          label: l10n.localizeCategoryName(entry.key),
           value: entry.value,
           color: cat?.color ??
               _fallbackPalette[colorIndex % _fallbackPalette.length],
@@ -65,7 +67,7 @@ class StatisticsScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('الإحصائيات والتقارير'),
+        title: Text(l10n.statisticsTitle),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
@@ -80,14 +82,16 @@ class StatisticsScreen extends StatelessWidget {
                   transProvider.setSelectedMonth(DateTime.now()),
             ),
             const SizedBox(height: 16),
-
-            // -------- مؤشرات الشهر السريعة --------
             Row(
               children: [
                 Expanded(
                   child: _KpiCard(
-                    title: 'صافي الشهر',
-                    value: CurrencyFormatter.format(monthNet, currency),
+                    title: l10n.monthNet,
+                    value: CurrencyFormatter.format(
+                      monthNet,
+                      currency,
+                      isArabic: l10n.isArabic,
+                    ),
                     icon: Icons.account_balance_wallet_outlined,
                     color: monthNet >= 0
                         ? AppTheme.incomeColor
@@ -97,8 +101,12 @@ class StatisticsScreen extends StatelessWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: _KpiCard(
-                    title: 'معدل الصرف اليومي',
-                    value: CurrencyFormatter.format(dailyAvg, currency),
+                    title: l10n.dailyAvgExpense,
+                    value: CurrencyFormatter.format(
+                      dailyAvg,
+                      currency,
+                      isArabic: l10n.isArabic,
+                    ),
                     icon: Icons.today_outlined,
                     color: AppTheme.warningColor,
                   ),
@@ -110,10 +118,14 @@ class StatisticsScreen extends StatelessWidget {
               children: [
                 Expanded(
                   child: _KpiCard(
-                    title: 'أكبر مصروف',
+                    title: l10n.biggestExpense,
                     value: biggest > 0
-                        ? CurrencyFormatter.format(biggest, currency)
-                        : 'لا يوجد',
+                        ? CurrencyFormatter.format(
+                            biggest,
+                            currency,
+                            isArabic: l10n.isArabic,
+                          )
+                        : l10n.none,
                     icon: Icons.trending_up,
                     color: AppTheme.expenseColor,
                   ),
@@ -121,13 +133,14 @@ class StatisticsScreen extends StatelessWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: _KpiCard(
-                    title: 'الميزانية الشهرية',
+                    title: l10n.monthlyBudget,
                     value: budgetProvider.hasBudget
                         ? CurrencyFormatter.format(
                             budgetProvider.monthlyBudget,
                             currency,
+                            isArabic: l10n.isArabic,
                           )
-                        : 'غير محددة',
+                        : l10n.notSet,
                     icon: Icons.savings_outlined,
                     color: AppTheme.primaryColor,
                   ),
@@ -135,13 +148,11 @@ class StatisticsScreen extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 16),
-
-            // -------- عداد العمليات --------
             Row(
               children: [
                 Expanded(
                   child: _CountBadge(
-                    label: 'عمليات الدخل',
+                    label: l10n.incomeCountLabel,
                     count: incomeCount,
                     color: AppTheme.incomeColor,
                     icon: Icons.add_circle_outline,
@@ -150,7 +161,7 @@ class StatisticsScreen extends StatelessWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: _CountBadge(
-                    label: 'عمليات المصروف',
+                    label: l10n.expenseCountLabel,
                     count: expenseCount,
                     color: AppTheme.expenseColor,
                     icon: Icons.remove_circle_outline,
@@ -159,7 +170,7 @@ class StatisticsScreen extends StatelessWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: _CountBadge(
-                    label: 'الإجمالي',
+                    label: l10n.totalLabel,
                     count: incomeCount + expenseCount,
                     color: theme.colorScheme.primary,
                     icon: Icons.receipt_outlined,
@@ -168,8 +179,6 @@ class StatisticsScreen extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 20),
-
-            // -------- الرسم الدائري لتوزيع المصروفات --------
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -177,17 +186,17 @@ class StatisticsScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'توزيع المصروفات حسب التصنيف',
+                      l10n.spendingByCategory,
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                     const SizedBox(height: 14),
                     if (slices.isEmpty)
-                      const EmptyStateWidget(
+                      EmptyStateWidget(
                         icon: Icons.pie_chart_outline,
-                        title: 'لا توجد مصروفات في هذا الشهر',
-                        subtitle: 'ستظهر النسب والتصنيفات تلقائياً عند إضافة مصروفات.',
+                        title: l10n.noExpensesMonth,
+                        subtitle: l10n.noExpensesMonthSub,
                       )
                     else
                       CategoryDonutChart(slices: slices, currency: currency),
@@ -196,8 +205,6 @@ class StatisticsScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-
-            // -------- مقارنة آخر 6 أشهر --------
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -205,14 +212,25 @@ class StatisticsScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'مقارنة الدخل والمصروفات (آخر 6 أشهر)',
+                      l10n.sixMonthComparison,
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'دخل الشهر: ${CurrencyFormatter.format(monthIncome, currency)}  •  مصروفه: ${CurrencyFormatter.format(monthExpense, currency)}',
+                      l10n.monthSummaryLine(
+                        CurrencyFormatter.format(
+                          monthIncome,
+                          currency,
+                          isArabic: l10n.isArabic,
+                        ),
+                        CurrencyFormatter.format(
+                          monthExpense,
+                          currency,
+                          isArabic: l10n.isArabic,
+                        ),
+                      ),
                       style: TextStyle(
                         fontSize: 12,
                         color: theme.colorScheme.onSurfaceVariant,

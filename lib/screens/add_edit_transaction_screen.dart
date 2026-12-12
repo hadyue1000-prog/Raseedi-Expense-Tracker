@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 import '../config/app_theme.dart';
+import '../core/l10n/app_localizations.dart';
 import '../core/utils/currency_formatter.dart';
 import '../core/utils/date_formatter.dart';
 import '../core/utils/validators.dart';
@@ -12,7 +13,7 @@ import '../providers/transaction_provider.dart';
 import '../widgets/custom_button.dart';
 import '../widgets/custom_text_field.dart';
 
-/// شاشة موحّدة لإضافة أو تعديل عملية (دخل أو مصروف) مع اختيار التاريخ والتصنيف والعنوان.
+/// شاشة موحّدة لإضافة أو تعديل عملية (ثنائية اللغة عربي/إنجليزي).
 class AddEditTransactionScreen extends StatefulWidget {
   final TransactionType initialType;
   final TransactionModel? existingTransaction;
@@ -127,6 +128,7 @@ class _AddEditTransactionScreenState extends State<AddEditTransactionScreen> {
   Future<void> _save(String effectiveCategory) async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
+    final l10n = context.l10n;
     final amount = CurrencyFormatter.parseAmount(_amountController.text);
     if (amount == null || amount <= 0) return;
 
@@ -157,10 +159,10 @@ class _AddEditTransactionScreenState extends State<AddEditTransactionScreen> {
         backgroundColor: AppTheme.incomeColor,
         content: Text(
           widget.isEditing
-              ? 'تم تحديث العملية بنجاح'
+              ? l10n.transactionUpdated
               : (_type == TransactionType.income
-                  ? 'تم حفظ الدخل بنجاح'
-                  : 'تم حفظ المصروف بنجاح'),
+                  ? l10n.incomeSaved
+                  : l10n.expenseSaved),
         ),
       ),
     );
@@ -171,11 +173,11 @@ class _AddEditTransactionScreenState extends State<AddEditTransactionScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final currency = context.watch<ThemeProvider>().currency;
     final categoryProvider = context.watch<CategoryProvider>();
     final categories = categoryProvider.categoriesForType(_type);
 
-    // حساب التصنيف الفعلي بدون تعديل state داخل build
     final categoryNames = categories.map((c) => c.name).toSet().toList();
     final String effectiveCategory;
     if (_selectedCategory != null && categoryNames.contains(_selectedCategory)) {
@@ -196,8 +198,8 @@ class _AddEditTransactionScreenState extends State<AddEditTransactionScreen> {
         backgroundColor: accentColor,
         title: Text(
           widget.isEditing
-              ? 'تعديل العملية'
-              : (isIncome ? 'إضافة دخل' : 'إضافة مصروف'),
+              ? l10n.editTransaction
+              : (isIncome ? l10n.addIncome : l10n.addExpense),
         ),
       ),
       body: SingleChildScrollView(
@@ -207,20 +209,19 @@ class _AddEditTransactionScreenState extends State<AddEditTransactionScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // -------- تبديل النوع (مصروف / دخل) --------
               SizedBox(
                 width: double.infinity,
                 child: SegmentedButton<TransactionType>(
-                  segments: const [
+                  segments: [
                     ButtonSegment(
                       value: TransactionType.expense,
-                      label: Text('مصروف'),
-                      icon: Icon(Icons.arrow_upward_rounded),
+                      label: Text(l10n.expense),
+                      icon: const Icon(Icons.arrow_upward_rounded),
                     ),
                     ButtonSegment(
                       value: TransactionType.income,
-                      label: Text('دخل'),
-                      icon: Icon(Icons.arrow_downward_rounded),
+                      label: Text(l10n.income),
+                      icon: const Icon(Icons.arrow_downward_rounded),
                     ),
                   ],
                   selected: {_type},
@@ -233,35 +234,30 @@ class _AddEditTransactionScreenState extends State<AddEditTransactionScreen> {
                 ),
               ),
               const SizedBox(height: 20),
-
-              // -------- المبلغ --------
               CustomTextField(
-                label: 'المبلغ (${currency.fullName})',
+                label: l10n.amountLabel(
+                  currency.localizedFullName(l10n.isArabic),
+                ),
                 controller: _amountController,
                 hint: '0',
                 prefixIcon: Icons.payments_outlined,
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
                 textInputAction: TextInputAction.next,
-                validator: AppValidators.validateAmount,
+                validator: (v) =>
+                    AppValidators.validateAmount(v, isArabic: l10n.isArabic),
               ),
               const SizedBox(height: 16),
-
-              // -------- عنوان العملية --------
               CustomTextField(
-                label: 'عنوان العملية (اختياري)',
+                label: l10n.transactionTitleOptional,
                 controller: _titleController,
-                hint: isIncome
-                    ? 'مثال: مصروف شهر ديسمبر'
-                    : 'مثال: غداء مع الزملاء',
+                hint: isIncome ? l10n.incomeTitleHint : l10n.expenseTitleHint,
                 prefixIcon: Icons.title,
                 textInputAction: TextInputAction.next,
               ),
               const SizedBox(height: 16),
-
-              // -------- التصنيف --------
               Text(
-                isIncome ? 'مصدر الدخل' : 'التصنيف',
+                isIncome ? l10n.incomeSource : l10n.category,
                 style: Theme.of(context)
                     .textTheme
                     .bodyMedium
@@ -280,7 +276,7 @@ class _AddEditTransactionScreenState extends State<AddEditTransactionScreen> {
                       size: 18,
                       color: selected ? Colors.white : cat.color,
                     ),
-                    label: Text(cat.name),
+                    label: Text(l10n.localizeCategoryName(cat.name)),
                     selectedColor: cat.color,
                     labelStyle: TextStyle(
                       color: selected ? Colors.white : null,
@@ -294,10 +290,8 @@ class _AddEditTransactionScreenState extends State<AddEditTransactionScreen> {
                 }).toList(),
               ),
               const SizedBox(height: 20),
-
-              // -------- التاريخ والوقت --------
               Text(
-                'التاريخ والوقت',
+                l10n.dateAndTime,
                 style: Theme.of(context)
                     .textTheme
                     .bodyMedium
@@ -310,7 +304,12 @@ class _AddEditTransactionScreenState extends State<AddEditTransactionScreen> {
                     child: OutlinedButton.icon(
                       onPressed: _pickDate,
                       icon: const Icon(Icons.calendar_today_outlined, size: 18),
-                      label: Text(DateFormatter.formatShortDate(_selectedDate)),
+                      label: Text(
+                        DateFormatter.formatShortDate(
+                          _selectedDate,
+                          isArabic: l10n.isArabic,
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -324,21 +323,18 @@ class _AddEditTransactionScreenState extends State<AddEditTransactionScreen> {
                 ],
               ),
               const SizedBox(height: 16),
-
-              // -------- ملاحظة --------
               CustomTextField(
-                label: 'ملاحظة (اختياري)',
+                label: l10n.noteOptional,
                 controller: _noteController,
-                hint: 'أي تفاصيل إضافية...',
+                hint: l10n.noteHint,
                 prefixIcon: Icons.notes_outlined,
                 maxLines: 2,
               ),
               const SizedBox(height: 28),
-
               CustomButton(
                 text: widget.isEditing
-                    ? 'حفظ التعديلات'
-                    : (isIncome ? 'حفظ الدخل' : 'حفظ المصروف'),
+                    ? l10n.saveChanges
+                    : (isIncome ? l10n.saveIncome : l10n.saveExpense),
                 icon: Icons.check_circle_outline,
                 color: accentColor,
                 onPressed: () => _save(effectiveCategory),

@@ -1,6 +1,6 @@
 import 'currency_formatter.dart';
 
-/// قواعد التحقق الموحّدة للنماذج في التطبيق.
+/// قواعد التحقق الموحّدة للنماذج (ثنائية اللغة عربي/إنجليزي).
 class AppValidators {
   AppValidators._();
 
@@ -8,48 +8,74 @@ class AppValidators {
     r'^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$',
   );
 
-  static String? validateName(String? value) {
+  static String? validateName(String? value, {bool isArabic = true}) {
     final trimmed = value?.trim() ?? '';
-    if (trimmed.isEmpty) return 'يرجى إدخال الاسم';
-    if (trimmed.length < 2) return 'الاسم يجب أن يكون حرفين على الأقل';
+    if (trimmed.isEmpty) {
+      return isArabic ? 'يرجى إدخال الاسم' : 'Please enter your name';
+    }
+    if (trimmed.length < 2) {
+      return isArabic
+          ? 'الاسم يجب أن يكون حرفين على الأقل'
+          : 'Name must be at least 2 characters';
+    }
     return null;
   }
 
-  static String? validateEmail(String? value) {
+  static String? validateEmail(String? value, {bool isArabic = true}) {
     final trimmed = value?.trim() ?? '';
-    if (trimmed.isEmpty) return 'يرجى إدخال البريد الإلكتروني';
+    if (trimmed.isEmpty) {
+      return isArabic
+          ? 'يرجى إدخال البريد الإلكتروني'
+          : 'Please enter your email';
+    }
     if (!_emailRegex.hasMatch(trimmed)) {
-      return 'صيغة البريد الإلكتروني غير صحيحة';
+      return isArabic
+          ? 'صيغة البريد الإلكتروني غير صحيحة'
+          : 'Invalid email format';
     }
     return null;
   }
 
-  static String? validatePassword(String? value) {
+  static String? validatePassword(String? value, {bool isArabic = true}) {
     final text = value ?? '';
-    if (text.isEmpty) return 'يرجى إدخال كلمة المرور';
+    if (text.isEmpty) {
+      return isArabic
+          ? 'يرجى إدخال كلمة المرور'
+          : 'Please enter your password';
+    }
     if (text.length < 6) {
-      return 'كلمة المرور يجب أن تكون 6 أحرف على الأقل';
+      return isArabic
+          ? 'كلمة المرور يجب أن تكون 6 أحرف على الأقل'
+          : 'Password must be at least 6 characters';
     }
     return null;
   }
 
-  static String? validateAmount(String? value, {bool allowZero = false}) {
+  static String? validateAmount(
+    String? value, {
+    bool allowZero = false,
+    bool isArabic = true,
+  }) {
     final trimmed = value?.trim() ?? '';
-    if (trimmed.isEmpty) return 'يرجى إدخال المبلغ';
-    final parsed = CurrencyFormatter.parseAmount(trimmed);
-    if (parsed == null) return 'يرجى إدخال رقم صحيح';
-    if (allowZero ? parsed < 0 : parsed <= 0) {
-      return allowZero
-          ? 'لا يمكن أن يكون المبلغ سالباً'
-          : 'المبلغ يجب أن يكون أكبر من صفر';
+    if (trimmed.isEmpty) {
+      return isArabic ? 'يرجى إدخال المبلغ' : 'Please enter an amount';
     }
-    if (parsed > 1e12) return 'المبلغ كبير جداً';
-    return null;
-  }
-
-  static String? validateRequired(String? value, String fieldName) {
-    if (value == null || value.trim().isEmpty) {
-      return 'يرجى إدخال $fieldName';
+    final parsed = CurrencyFormatter.parseAmount(trimmed);
+    if (parsed == null) {
+      return isArabic ? 'يرجى إدخال رقم صحيح' : 'Please enter a valid number';
+    }
+    if (allowZero ? parsed < 0 : parsed <= 0) {
+      if (allowZero) {
+        return isArabic
+            ? 'لا يمكن أن يكون المبلغ سالباً'
+            : 'Amount cannot be negative';
+      }
+      return isArabic
+          ? 'المبلغ يجب أن يكون أكبر من صفر'
+          : 'Amount must be greater than zero';
+    }
+    if (parsed > 1e12) {
+      return isArabic ? 'المبلغ كبير جداً' : 'Amount is too large';
     }
     return null;
   }

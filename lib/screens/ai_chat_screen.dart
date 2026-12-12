@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 import '../config/app_theme.dart';
+import '../core/l10n/app_localizations.dart';
 import '../core/utils/currency_formatter.dart';
 import '../models/chat_message.dart';
 import '../models/transaction_model.dart';
@@ -34,7 +35,8 @@ class _AiChatScreenState extends State<AiChatScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _aiProvider = context.read<AiAssistantProvider>();
-      _aiProvider!.ensureWelcomeMessage();
+      final isArabic = context.read<ThemeProvider>().isArabic;
+      _aiProvider!.ensureWelcomeMessage(isArabic: isArabic);
       _aiProvider!.addListener(_scheduleScrollToBottom);
     });
   }
@@ -70,6 +72,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
 
     return AiFinancialContext(
       currency: theme.currency,
+      isArabic: theme.isArabic,
       selectedMonth: month,
       monthlyIncome: tx.getMonthlyIncome(month),
       monthlyExpense: tx.getMonthlyExpense(month),
@@ -114,9 +117,9 @@ class _AiChatScreenState extends State<AiChatScreen> {
 
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
+      SnackBar(
         backgroundColor: AppTheme.incomeColor,
-        content: Text('تم حفظ العملية بنجاح'),
+        content: Text(context.l10n.savedSuccess),
       ),
     );
   }
@@ -147,48 +150,52 @@ class _AiChatScreenState extends State<AiChatScreen> {
   }
 
   Future<void> _confirmClearChat() async {
+    final l10n = context.l10n;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
-        title: const Text('مسح المحادثة'),
-        content: const Text('هل تريد مسح سجل المحادثة والبدء من جديد؟'),
+        title: Text(l10n.clearChatTitle),
+        content: Text(l10n.clearChatBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogCtx, false),
-            child: const Text('إلغاء'),
+            child: Text(l10n.cancel),
           ),
           TextButton(
             style: TextButton.styleFrom(foregroundColor: AppTheme.expenseColor),
             onPressed: () => Navigator.pop(dialogCtx, true),
-            child: const Text('مسح'),
+            child: Text(l10n.clear),
           ),
         ],
       ),
     );
 
     if (confirmed == true && mounted) {
-      await context.read<AiAssistantProvider>().clearChat();
+      await context
+          .read<AiAssistantProvider>()
+          .clearChat(isArabic: l10n.isArabic);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final theme = Theme.of(context);
     final currency = context.watch<ThemeProvider>().currency;
     final aiProvider = context.watch<AiAssistantProvider>();
 
     return Scaffold(
       appBar: AppBar(
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.auto_awesome, size: 22),
-            SizedBox(width: 8),
-            Text('المساعد المالي الذكي'),
+            const Icon(Icons.auto_awesome, size: 22),
+            const SizedBox(width: 8),
+            Text(l10n.aiAssistantTitle),
           ],
         ),
         actions: [
           IconButton(
-            tooltip: 'مسح المحادثة',
+            tooltip: l10n.clearChatTitle,
             icon: const Icon(Icons.delete_outline),
             onPressed: _confirmClearChat,
           ),
@@ -201,21 +208,19 @@ class _AiChatScreenState extends State<AiChatScreen> {
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               color: AppTheme.warningColor.withValues(alpha: 0.14),
-              child: const Row(
+              child: Row(
                 children: [
-                  Icon(Icons.offline_bolt, color: AppTheme.warningColor),
-                  SizedBox(width: 8),
+                  const Icon(Icons.offline_bolt, color: AppTheme.warningColor),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'الوضع المحلي مفعّل: يمكنك تسجيل العمليات نصياً بدون إنترنت، أو إضافة اتصال Gemini من الإعدادات للتحليل الذكي.',
-                      style: TextStyle(fontSize: 12),
+                      l10n.aiOfflineBanner,
+                      style: const TextStyle(fontSize: 12),
                     ),
                   ),
                 ],
               ),
             ),
-
-          // -------- قائمة الرسائل --------
           Expanded(
             child: ListView.builder(
               controller: _scrollController,
@@ -242,25 +247,17 @@ class _AiChatScreenState extends State<AiChatScreen> {
               },
             ),
           ),
-
-          // -------- اقتراحات عملية سريعة --------
           SizedBox(
             height: 44,
             child: ListView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 14),
-              children: [
-                _quickChip('اتغديت ب 1500 وباص ب 300', aiProvider.isLoading),
-                _quickChip('حلل مصروفاتي هذا الشهر', aiProvider.isLoading),
-                _quickChip('وين أكثر شي تروح فلوسي؟', aiProvider.isLoading),
-                _quickChip('كم أقدر أصرف يومياً؟', aiProvider.isLoading),
-                _quickChip('أبوي أعطاني 20000', aiProvider.isLoading),
-              ],
+              children: l10n.aiQuickChips
+                  .map((q) => _quickChip(q, aiProvider.isLoading))
+                  .toList(),
             ),
           ),
           const SizedBox(height: 6),
-
-          // -------- شريط الإدخال --------
           Container(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
             decoration: BoxDecoration(
@@ -280,7 +277,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                     controller: _messageController,
                     textInputAction: TextInputAction.send,
                     decoration: InputDecoration(
-                      hintText: 'اكتب مصروفك أو سؤالك المالي...',
+                      hintText: l10n.aiInputHint,
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(24),
                         borderSide: BorderSide.none,
@@ -302,7 +299,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                       ? theme.disabledColor
                       : AppTheme.primaryColor,
                   child: IconButton(
-                    tooltip: 'إرسال',
+                    tooltip: l10n.send,
                     icon: const Icon(Icons.send_rounded, color: Colors.white),
                     onPressed: aiProvider.isLoading
                         ? null
@@ -349,6 +346,7 @@ class _MessageBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final theme = Theme.of(context);
     final isUser = message.isUser;
 
@@ -395,7 +393,7 @@ class _MessageBubble extends StatelessWidget {
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      'تحليل محلي بدون إنترنت',
+                      l10n.offlineFallbackTag,
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
@@ -406,7 +404,7 @@ class _MessageBubble extends StatelessWidget {
                 ),
               ),
             if (showTyping)
-              const _TypingIndicator()
+              _TypingIndicator(label: l10n.thinking)
             else if (message.hasFailed)
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -434,7 +432,7 @@ class _MessageBubble extends StatelessWidget {
                   OutlinedButton.icon(
                     onPressed: isLoading ? null : onRetry,
                     icon: const Icon(Icons.refresh, size: 16),
-                    label: const Text('إعادة المحاولة'),
+                    label: Text(l10n.retry),
                   ),
                 ],
               )
@@ -476,6 +474,7 @@ class _ParsedTransactionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final theme = Theme.of(context);
     final isIncome = item.type == TransactionType.income;
     final accent = isIncome ? AppTheme.incomeColor : AppTheme.expenseColor;
@@ -506,7 +505,11 @@ class _ParsedTransactionCard extends StatelessWidget {
                 ),
               ),
               Text(
-                CurrencyFormatter.format(item.amount, currency),
+                CurrencyFormatter.format(
+                  item.amount,
+                  currency,
+                  isArabic: l10n.isArabic,
+                ),
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
                   color: accent,
@@ -516,7 +519,7 @@ class _ParsedTransactionCard extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            'التصنيف: ${item.category} • ${isIncome ? "دخل" : "مصروف"}',
+            '${l10n.category}: ${l10n.localizeCategoryName(item.category)} • ${isIncome ? l10n.income : l10n.expense}',
             style: TextStyle(
               fontSize: 12,
               color: theme.colorScheme.onSurfaceVariant,
@@ -531,18 +534,18 @@ class _ParsedTransactionCard extends StatelessWidget {
                 color: AppTheme.incomeColor.withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: const Row(
+              child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(
+                  const Icon(
                     Icons.check_circle,
                     color: AppTheme.incomeColor,
                     size: 18,
                   ),
-                  SizedBox(width: 6),
+                  const SizedBox(width: 6),
                   Text(
-                    'تم الحفظ',
-                    style: TextStyle(
+                    l10n.savedTag,
+                    style: const TextStyle(
                       color: AppTheme.incomeColor,
                       fontWeight: FontWeight.bold,
                       fontSize: 13,
@@ -558,7 +561,7 @@ class _ParsedTransactionCard extends StatelessWidget {
                   child: FilledButton.icon(
                     onPressed: onSave,
                     icon: const Icon(Icons.save_outlined, size: 17),
-                    label: const Text('حفظ'),
+                    label: Text(l10n.save),
                     style: FilledButton.styleFrom(
                       backgroundColor: accent,
                       padding: const EdgeInsets.symmetric(vertical: 8),
@@ -574,7 +577,7 @@ class _ParsedTransactionCard extends StatelessWidget {
                       vertical: 8,
                     ),
                   ),
-                  child: const Text('تعديل'),
+                  child: Text(l10n.edit),
                 ),
               ],
             ),
@@ -584,7 +587,6 @@ class _ParsedTransactionCard extends StatelessWidget {
   }
 }
 
-/// عارض خفيف للنص يدعم تنسيق العريض **bold** دون إظهار النجمات الخام.
 class _FormattedMessageText extends StatelessWidget {
   final String text;
   final Color color;
@@ -627,7 +629,9 @@ class _FormattedMessageText extends StatelessWidget {
 }
 
 class _TypingIndicator extends StatelessWidget {
-  const _TypingIndicator();
+  final String label;
+
+  const _TypingIndicator({required this.label});
 
   @override
   Widget build(BuildContext context) {
@@ -644,7 +648,7 @@ class _TypingIndicator extends StatelessWidget {
         ),
         const SizedBox(width: 10),
         Text(
-          'جاري التفكير...',
+          label,
           style: TextStyle(
             fontSize: 13,
             color: Theme.of(context).colorScheme.onSurfaceVariant,

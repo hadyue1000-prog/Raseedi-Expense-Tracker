@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../config/app_theme.dart';
+import '../core/l10n/app_localizations.dart';
 import '../core/utils/currency_formatter.dart';
 import '../core/utils/date_formatter.dart';
 import '../providers/transaction_provider.dart';
@@ -17,7 +18,7 @@ class ChartSlice {
   });
 }
 
-/// رسم دائري (Donut Chart) لتوزيع المصروفات حسب التصنيف مع وسيلة إيضاح ونسب مئوية.
+/// رسم دائري (Donut Chart) لتوزيع المصروفات حسب التصنيف.
 class CategoryDonutChart extends StatelessWidget {
   final List<ChartSlice> slices;
   final AppCurrency currency;
@@ -30,6 +31,7 @@ class CategoryDonutChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final total = slices.fold<double>(0, (sum, s) => sum + s.value);
     if (slices.isEmpty || total <= 0) {
       return const SizedBox.shrink();
@@ -57,7 +59,7 @@ class CategoryDonutChart extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'إجمالي الصرف',
+                      l10n.totalSpending,
                       style: TextStyle(
                         fontSize: 11,
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -67,7 +69,11 @@ class CategoryDonutChart extends StatelessWidget {
                     FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Text(
-                        CurrencyFormatter.format(total, currency),
+                        CurrencyFormatter.format(
+                          total,
+                          currency,
+                          isArabic: l10n.isArabic,
+                        ),
                         style: const TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 15,
@@ -113,7 +119,11 @@ class CategoryDonutChart extends StatelessWidget {
                     ),
                     const SizedBox(width: 10),
                     Text(
-                      CurrencyFormatter.format(slice.value, currency),
+                      CurrencyFormatter.format(
+                        slice.value,
+                        currency,
+                        isArabic: l10n.isArabic,
+                      ),
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         color: slice.color,
@@ -203,6 +213,7 @@ class MonthlyComparisonBarChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     double maxVal = 0;
     for (final s in summaries) {
       if (s.income > maxVal) maxVal = s.income;
@@ -214,9 +225,9 @@ class MonthlyComparisonBarChart extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            _legendDot('الدخل', AppTheme.incomeColor),
+            _legendDot(l10n.income, AppTheme.incomeColor),
             const SizedBox(width: 20),
-            _legendDot('المصروفات', AppTheme.expenseColor),
+            _legendDot(l10n.expenses, AppTheme.expenseColor),
           ],
         ),
         const SizedBox(height: 16),
@@ -227,8 +238,11 @@ class MonthlyComparisonBarChart extends StatelessWidget {
             children: summaries.map((summary) {
               final incH = maxVal > 0 ? (summary.income / maxVal) * 115 : 0.0;
               final expH = maxVal > 0 ? (summary.expense / maxVal) * 115 : 0.0;
-              final monthLabel =
-                  DateFormatter.arabicMonths[summary.month.month - 1];
+              final monthLabel = DateFormatter.monthName(
+                summary.month.month,
+                isArabic: l10n.isArabic,
+                short: true,
+              );
 
               return Expanded(
                 child: Column(

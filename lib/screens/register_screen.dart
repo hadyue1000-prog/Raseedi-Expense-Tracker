@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../config/app_theme.dart';
+import '../core/l10n/app_localizations.dart';
 import '../core/utils/session_helper.dart';
 import '../core/utils/validators.dart';
 import '../providers/auth_provider.dart';
@@ -22,15 +23,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
 
-  String _selectedRole = 'طالب جامعي';
+  String _selectedRole = AppLocalizations.roleKeys.first;
   bool _submitting = false;
-
-  static const List<String> _roles = [
-    'طالب جامعي',
-    'موظف',
-    'عمل حر',
-    'أخرى',
-  ];
 
   @override
   void dispose() {
@@ -44,6 +38,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   Future<void> _register() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
+    final l10n = context.l10n;
     setState(() => _submitting = true);
     final auth = context.read<AuthProvider>();
     final result = await auth.register(
@@ -51,6 +46,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       email: _emailController.text,
       password: _passwordController.text,
       role: _selectedRole,
+      isArabic: l10n.isArabic,
     );
 
     if (!mounted) return;
@@ -60,18 +56,40 @@ class _RegisterScreenState extends State<RegisterScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: AppTheme.expenseColor,
-          content: Text(result.errorMessage ?? 'تعذّر إنشاء الحساب'),
+          content: Text(
+            result.errorMessage ??
+                (l10n.isArabic ? 'تعذّر إنشاء الحساب' : 'Registration failed'),
+          ),
         ),
       );
       return;
     }
 
-    SessionHelper.loadAllForUser(context, auth.activeUserId);
+    if (result.requiresEmailConfirmation) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppTheme.incomeColor,
+          content: Text(
+            l10n.isArabic
+                ? 'تم إنشاء الحساب! تحقق من بريدك الإلكتروني لتأكيده ثم سجّل الدخول.'
+                : 'Account created! Please confirm your email, then sign in.',
+          ),
+        ),
+      );
+      Navigator.pop(context);
+      return;
+    }
+
+    SessionHelper.loadAllForUser(
+      context,
+      auth.activeUserId,
+      isCloudUser: auth.isCloudUser,
+    );
 
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
+      SnackBar(
         backgroundColor: AppTheme.incomeColor,
-        content: Text('تم إنشاء حسابك وتسجيل دخولك بنجاح'),
+        content: Text(l10n.accountCreatedSuccess),
       ),
     );
 
@@ -85,9 +103,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final auth = context.watch<AuthProvider>();
+    final l10n = context.l10n;
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('إنشاء حساب جديد'),
+        title: Text(l10n.createAccountTitle),
       ),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -98,39 +119,43 @@ class _RegisterScreenState extends State<RegisterScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'أنشئ حسابك الشخصي',
+                  l10n.createAccountHeader,
                   style: theme.textTheme.headlineSmall?.copyWith(
                     fontWeight: FontWeight.bold,
                   ),
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'تُحفظ بياناتك محلياً ومعزولة عن أي حساب آخر على جهازك.',
+                  auth.isCloudConfigured
+                      ? l10n.createAccountCloudHint
+                      : l10n.createAccountLocalHint,
                   style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
                 ),
                 const SizedBox(height: 24),
                 CustomTextField(
-                  label: 'الاسم الكامل',
+                  label: l10n.fullName,
                   controller: _nameController,
-                  hint: 'مثال: أحمد محمد',
+                  hint: l10n.isArabic ? 'مثال: أحمد محمد' : 'e.g. Ahmed Ali',
                   prefixIcon: Icons.person_outline,
                   textInputAction: TextInputAction.next,
-                  validator: AppValidators.validateName,
+                  validator: (v) =>
+                      AppValidators.validateName(v, isArabic: l10n.isArabic),
                 ),
                 const SizedBox(height: 16),
                 CustomTextField(
-                  label: 'البريد الإلكتروني',
+                  label: l10n.email,
                   controller: _emailController,
                   hint: 'example@email.com',
                   prefixIcon: Icons.email_outlined,
                   keyboardType: TextInputType.emailAddress,
                   textDirection: TextDirection.ltr,
                   textInputAction: TextInputAction.next,
-                  validator: AppValidators.validateEmail,
+                  validator: (v) =>
+                      AppValidators.validateEmail(v, isArabic: l10n.isArabic),
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  'الصفة',
+                  l10n.role,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     fontWeight: FontWeight.w600,
                   ),
@@ -138,8 +163,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 const SizedBox(height: 6),
                 DropdownButtonFormField<String>(
                   initialValue: _selectedRole,
-                  items: _roles
-                      .map((r) => DropdownMenuItem(value: r, child: Text(r)))
+                  items: AppLocalizations.roleKeys
+                      .map(
+                        (r) => DropdownMenuItem(
+                          value: r,
+                          child: Text(l10n.localizeRole(r)),
+                        ),
+                      )
                       .toList(),
                   onChanged: (value) {
                     if (value != null) setState(() => _selectedRole = value);
@@ -147,36 +177,45 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 ),
                 const SizedBox(height: 16),
                 CustomTextField(
-                  label: 'كلمة المرور',
+                  label: l10n.password,
                   controller: _passwordController,
-                  hint: '6 أحرف على الأقل',
+                  hint: l10n.isArabic ? '6 أحرف على الأقل' : 'At least 6 chars',
                   prefixIcon: Icons.lock_outline,
                   obscureText: true,
                   textInputAction: TextInputAction.next,
-                  validator: AppValidators.validatePassword,
+                  validator: (v) => AppValidators.validatePassword(
+                    v,
+                    isArabic: l10n.isArabic,
+                  ),
                 ),
                 const SizedBox(height: 16),
                 CustomTextField(
-                  label: 'تأكيد كلمة المرور',
+                  label: l10n.confirmPassword,
                   controller: _confirmPasswordController,
-                  hint: 'أعد إدخال كلمة المرور',
+                  hint: l10n.isArabic
+                      ? 'أعد إدخال كلمة المرور'
+                      : 'Re-enter your password',
                   prefixIcon: Icons.lock_outline,
                   obscureText: true,
                   textInputAction: TextInputAction.done,
                   onFieldSubmitted: (_) => _register(),
                   validator: (val) {
                     if (val == null || val.isEmpty) {
-                      return 'يرجى تأكيد كلمة المرور';
+                      return l10n.isArabic
+                          ? 'يرجى تأكيد كلمة المرور'
+                          : 'Please confirm your password';
                     }
                     if (val != _passwordController.text) {
-                      return 'كلمتا المرور غير متطابقتين';
+                      return l10n.isArabic
+                          ? 'كلمتا المرور غير متطابقتين'
+                          : 'Passwords do not match';
                     }
                     return null;
                   },
                 ),
                 const SizedBox(height: 28),
                 CustomButton(
-                  text: 'إنشاء الحساب والمتابعة',
+                  text: l10n.createAccountAndContinue,
                   isLoading: _submitting,
                   onPressed: _register,
                 ),
@@ -184,12 +223,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Text('لديك حساب بالفعل؟ '),
+                    Text('${l10n.alreadyHaveAccount} '),
                     TextButton(
                       onPressed: () => Navigator.pop(context),
-                      child: const Text(
-                        'سجّل الدخول',
-                        style: TextStyle(fontWeight: FontWeight.bold),
+                      child: Text(
+                        l10n.login,
+                        style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                     ),
                   ],

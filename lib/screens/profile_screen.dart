@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../config/app_theme.dart';
+import '../core/l10n/app_localizations.dart';
 import '../core/utils/currency_formatter.dart';
 import '../core/utils/validators.dart';
 import '../providers/auth_provider.dart';
@@ -20,25 +21,25 @@ class ProfileScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final theme = Theme.of(context);
     final auth = context.watch<AuthProvider>();
     final tx = context.watch<TransactionProvider>();
     final currency = context.watch<ThemeProvider>().currency;
 
-    // استخدام characters.first لحماية الأسماء التي تبدأ بإيموجي
     final initial = auth.userName.trim().isNotEmpty
         ? auth.userName.trim().characters.first.toUpperCase()
-        : 'م';
+        : (l10n.isArabic ? 'م' : 'U');
 
     final headerBg =
         theme.appBarTheme.backgroundColor ?? theme.colorScheme.primary;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('الملف الشخصي'),
+        title: Text(l10n.profileTitle),
         actions: [
           IconButton(
-            tooltip: 'تعديل الملف الشخصي',
+            tooltip: l10n.editProfile,
             icon: const Icon(Icons.edit_outlined),
             onPressed: () => _editProfile(context),
           ),
@@ -82,11 +83,13 @@ class ProfileScreen extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     auth.isGuest
-                        ? 'وضع محلي (بدون حساب)'
-                        : auth.userEmail,
+                        ? l10n.guestModeSub
+                        : (auth.isCloudUser
+                            ? '${auth.userEmail} • ${l10n.cloudModeSub}'
+                            : auth.userEmail),
                     style: const TextStyle(
                       color: Colors.white70,
-                      fontSize: 14,
+                      fontSize: 13,
                     ),
                   ),
                 ],
@@ -98,7 +101,7 @@ class ProfileScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'ملخص النشاط الإجمالي',
+                    l10n.activitySummary,
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
@@ -108,7 +111,7 @@ class ProfileScreen extends StatelessWidget {
                     children: [
                       Expanded(
                         child: _ActivityBox(
-                          label: 'العمليات',
+                          label: l10n.transactionsLabel,
                           value: '${tx.transactions.length}',
                           icon: Icons.receipt_outlined,
                           color: theme.colorScheme.primary,
@@ -117,10 +120,11 @@ class ProfileScreen extends StatelessWidget {
                       const SizedBox(width: 10),
                       Expanded(
                         child: _ActivityBox(
-                          label: 'الرصيد',
+                          label: l10n.balanceLabel,
                           value: CurrencyFormatter.format(
                             tx.getBalance(),
                             currency,
+                            isArabic: l10n.isArabic,
                           ),
                           icon: Icons.account_balance_wallet_outlined,
                           color: AppTheme.primaryColor,
@@ -129,10 +133,11 @@ class ProfileScreen extends StatelessWidget {
                       const SizedBox(width: 10),
                       Expanded(
                         child: _ActivityBox(
-                          label: 'المصروفات',
+                          label: l10n.expenses,
                           value: CurrencyFormatter.format(
                             tx.getTotalExpense(),
                             currency,
+                            isArabic: l10n.isArabic,
                           ),
                           icon: Icons.arrow_upward,
                           color: AppTheme.expenseColor,
@@ -142,7 +147,7 @@ class ProfileScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 22),
                   Text(
-                    'بيانات الحساب',
+                    l10n.accountInfo,
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
@@ -156,7 +161,7 @@ class ProfileScreen extends StatelessWidget {
                             Icons.person_outline,
                             color: AppTheme.primaryColor,
                           ),
-                          title: const Text('الاسم'),
+                          title: Text(l10n.nameLabel),
                           subtitle: Text(auth.userName),
                         ),
                         const Divider(height: 1),
@@ -166,7 +171,7 @@ class ProfileScreen extends StatelessWidget {
                               Icons.email_outlined,
                               color: AppTheme.primaryColor,
                             ),
-                            title: const Text('البريد الإلكتروني'),
+                            title: Text(l10n.email),
                             subtitle: Text(auth.userEmail),
                           ),
                           const Divider(height: 1),
@@ -176,8 +181,8 @@ class ProfileScreen extends StatelessWidget {
                             Icons.badge_outlined,
                             color: AppTheme.primaryColor,
                           ),
-                          title: const Text('الصفة'),
-                          subtitle: Text(auth.userRole),
+                          title: Text(l10n.role),
+                          subtitle: Text(l10n.localizeRole(auth.userRole)),
                         ),
                       ],
                     ),
@@ -249,20 +254,14 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
   final _nameController = TextEditingController();
   late String _selectedRole;
 
-  static const List<String> _roles = [
-    'طالب جامعي',
-    'موظف',
-    'عمل حر',
-    'أخرى',
-  ];
-
   @override
   void initState() {
     super.initState();
     final auth = context.read<AuthProvider>();
     _nameController.text = auth.userName;
-    _selectedRole =
-        _roles.contains(auth.userRole) ? auth.userRole : _roles.first;
+    _selectedRole = AppLocalizations.roleKeys.contains(auth.userRole)
+        ? auth.userRole
+        : AppLocalizations.roleKeys.first;
   }
 
   @override
@@ -273,8 +272,9 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return AlertDialog(
-      title: const Text('تعديل الملف الشخصي'),
+      title: Text(l10n.editProfile),
       content: Form(
         key: _formKey,
         child: Column(
@@ -282,20 +282,26 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             CustomTextField(
-              label: 'الاسم',
+              label: l10n.nameLabel,
               controller: _nameController,
-              validator: AppValidators.validateName,
+              validator: (v) =>
+                  AppValidators.validateName(v, isArabic: l10n.isArabic),
             ),
             const SizedBox(height: 14),
-            const Text(
-              'الصفة',
-              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+            Text(
+              l10n.role,
+              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
             ),
             const SizedBox(height: 6),
             DropdownButtonFormField<String>(
               initialValue: _selectedRole,
-              items: _roles
-                  .map((r) => DropdownMenuItem(value: r, child: Text(r)))
+              items: AppLocalizations.roleKeys
+                  .map(
+                    (r) => DropdownMenuItem(
+                      value: r,
+                      child: Text(l10n.localizeRole(r)),
+                    ),
+                  )
                   .toList(),
               onChanged: (v) {
                 if (v != null) setState(() => _selectedRole = v);
@@ -307,7 +313,7 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('إلغاء'),
+          child: Text(l10n.cancel),
         ),
         FilledButton(
           onPressed: () async {
@@ -319,7 +325,7 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
             if (!context.mounted) return;
             Navigator.pop(context);
           },
-          child: const Text('حفظ'),
+          child: Text(l10n.save),
         ),
       ],
     );

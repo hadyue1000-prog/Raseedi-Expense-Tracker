@@ -31,7 +31,6 @@ class StoredAccount {
   }
 }
 
-/// طبقة المستودع (Repository) لإدارة الحفظ والاسترجاع المعزول لكل مستخدم.
 class AppRepository {
   final LocalStorage _storage;
 
@@ -41,18 +40,20 @@ class AppRepository {
   static const _kOnboardingSeen = 'app_onboarding_seen';
   static const _kThemeMode = 'app_theme_mode';
   static const _kCurrencyCode = 'app_currency_code';
+  static const _kLanguageCode = 'app_language_code';
   static const _kAccounts = 'app_accounts_v2';
   static const _kActiveUser = 'app_active_user_v2';
   static const _kAiApiKey = 'app_ai_runtime_key';
   static const _kAiProxyUrl = 'app_ai_runtime_proxy';
+  static const _kSupabaseUrl = 'app_supabase_url';
+  static const _kSupabaseAnonKey = 'app_supabase_anon_key';
+  static const _kLastSyncedAt = 'app_last_synced_at';
 
-  // ---- مفاتيح معزولة حسب معرّف المستخدم ----
   String _txKey(String userId) => 'u_${userId}_transactions_v2';
   String _catKey(String userId) => 'u_${userId}_categories_v2';
   String _budgetKey(String userId) => 'u_${userId}_budget_v2';
   String _chatKey(String userId) => 'u_${userId}_chat_v2';
 
-  // ==================== الإعدادات العامة ====================
 
   bool getOnboardingSeen() => _storage.getBool(_kOnboardingSeen) ?? false;
 
@@ -69,6 +70,11 @@ class AppRepository {
   Future<void> setCurrencyCode(String code) =>
       _storage.setString(_kCurrencyCode, code);
 
+  String getLanguageCode() => _storage.getString(_kLanguageCode) ?? 'ar';
+
+  Future<void> setLanguageCode(String code) =>
+      _storage.setString(_kLanguageCode, code);
+
   String getRuntimeApiKey() => _storage.getString(_kAiApiKey) ?? '';
 
   Future<void> setRuntimeApiKey(String key) =>
@@ -79,7 +85,24 @@ class AppRepository {
   Future<void> setRuntimeProxyUrl(String url) =>
       _storage.setString(_kAiProxyUrl, url.trim());
 
-  // ==================== الحسابات والجلسة ====================
+  String getSupabaseUrl() => _storage.getString(_kSupabaseUrl) ?? '';
+
+  Future<void> setSupabaseUrl(String url) =>
+      _storage.setString(_kSupabaseUrl, url.trim());
+
+  String getSupabaseAnonKey() => _storage.getString(_kSupabaseAnonKey) ?? '';
+
+  Future<void> setSupabaseAnonKey(String key) =>
+      _storage.setString(_kSupabaseAnonKey, key.trim());
+
+  DateTime? getLastSyncedAt() {
+    final raw = _storage.getString(_kLastSyncedAt);
+    return raw != null ? DateTime.tryParse(raw) : null;
+  }
+
+  Future<void> setLastSyncedAt(DateTime time) =>
+      _storage.setString(_kLastSyncedAt, time.toIso8601String());
+
 
   List<StoredAccount> loadAccounts() {
     final raw = _storage.getString(_kAccounts);
@@ -120,7 +143,6 @@ class AppRepository {
     }
   }
 
-  // ==================== العمليات المالية ====================
 
   List<TransactionModel> loadTransactions(String userId) {
     final raw = _storage.getString(_txKey(userId));

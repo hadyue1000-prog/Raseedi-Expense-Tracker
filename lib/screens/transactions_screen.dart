@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../config/app_theme.dart';
+import '../core/l10n/app_localizations.dart';
 import '../core/utils/date_formatter.dart';
 import '../models/transaction_model.dart';
 import '../providers/category_provider.dart';
@@ -35,6 +36,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final transProvider = context.watch<TransactionProvider>();
     final categoryProvider = context.watch<CategoryProvider>();
 
@@ -43,10 +45,12 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
         transProvider.typeFilter != null ||
         transProvider.categoryFilter != null;
 
-    // تجميع العمليات حسب اليوم
     final grouped = <String, List<TransactionModel>>{};
     for (final tx in filtered) {
-      final header = DateFormatter.formatDayGroupHeader(tx.date);
+      final header = DateFormatter.formatDayGroupHeader(
+        tx.date,
+        isArabic: l10n.isArabic,
+      );
       grouped.putIfAbsent(header, () => []).add(tx);
     }
 
@@ -57,7 +61,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('العمليات المالية'),
+        title: Text(l10n.transactionsTitle),
         actions: [
           TextButton.icon(
             style: TextButton.styleFrom(foregroundColor: Colors.white),
@@ -73,7 +77,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
               size: 18,
             ),
             label: Text(
-              transProvider.filterBySelectedMonth ? 'شهري' : 'الكل',
+              transProvider.filterBySelectedMonth ? l10n.monthly : l10n.all,
             ),
           ),
         ],
@@ -88,7 +92,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
           );
         },
         icon: const Icon(Icons.add),
-        label: const Text('عملية جديدة'),
+        label: Text(l10n.newTransaction),
       ),
       body: Column(
         children: [
@@ -106,17 +110,15 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                   ),
                   const SizedBox(height: 10),
                 ],
-
-                // -------- شريط البحث --------
                 TextField(
                   controller: _searchController,
                   onChanged: transProvider.setSearchQuery,
                   decoration: InputDecoration(
-                    hintText: 'ابحث بالعنوان أو التصنيف أو الملاحظة...',
+                    hintText: l10n.searchHint,
                     prefixIcon: const Icon(Icons.search),
                     suffixIcon: transProvider.searchQuery.isNotEmpty
                         ? IconButton(
-                            tooltip: 'مسح البحث',
+                            tooltip: l10n.clear,
                             icon: const Icon(Icons.close),
                             onPressed: () {
                               _searchController.clear();
@@ -127,21 +129,19 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                   ),
                 ),
                 const SizedBox(height: 10),
-
-                // -------- فلاتر النوع والتصنيف --------
                 SizedBox(
                   height: 38,
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     children: [
                       _FilterChipItem(
-                        label: 'الكل',
+                        label: l10n.all,
                         selected: transProvider.typeFilter == null,
                         onSelected: () => transProvider.setTypeFilter(null),
                       ),
                       const SizedBox(width: 8),
                       _FilterChipItem(
-                        label: 'مصروفات',
+                        label: l10n.expenses,
                         selected:
                             transProvider.typeFilter == TransactionType.expense,
                         color: AppTheme.expenseColor,
@@ -150,7 +150,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                       ),
                       const SizedBox(width: 8),
                       _FilterChipItem(
-                        label: 'دخل',
+                        label: l10n.income,
                         selected:
                             transProvider.typeFilter == TransactionType.income,
                         color: AppTheme.incomeColor,
@@ -161,7 +161,11 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                       ActionChip(
                         avatar: const Icon(Icons.filter_list, size: 16),
                         label: Text(
-                          transProvider.categoryFilter ?? 'كل التصنيفات',
+                          transProvider.categoryFilter != null
+                              ? l10n.localizeCategoryName(
+                                  transProvider.categoryFilter!,
+                                )
+                              : l10n.allCategories,
                         ),
                         onPressed: () => _pickCategoryFilter(
                           context,
@@ -175,8 +179,6 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
               ],
             ),
           ),
-
-          // -------- القائمة المجمّعة باليوم --------
           Expanded(
             child: filtered.isEmpty
                 ? EmptyStateWidget(
@@ -184,12 +186,12 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                         ? Icons.search_off_outlined
                         : Icons.receipt_long_outlined,
                     title: hasActiveFilters
-                        ? 'لا توجد عمليات تطابق الفلتر الحالي'
-                        : 'لا توجد عمليات مسجلة',
+                        ? l10n.noMatchingFilter
+                        : l10n.noTransactionsYet,
                     subtitle: hasActiveFilters
-                        ? 'جرّب تغيير كلمة البحث أو مسح الفلاتر.'
-                        : 'اضغط على «عملية جديدة» للبدء في تسجيل مصروفاتك.',
-                    actionLabel: hasActiveFilters ? 'مسح الفلاتر' : null,
+                        ? l10n.tryChangingFilter
+                        : l10n.tapNewTxHint,
+                    actionLabel: hasActiveFilters ? l10n.clearFilters : null,
                     onAction: hasActiveFilters
                         ? () {
                             _searchController.clear();
@@ -273,6 +275,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
     List<String> categories,
     TransactionProvider provider,
   ) async {
+    final l10n = context.l10n;
     final chosen = await showModalBottomSheet<String>(
       context: context,
       builder: (sheetCtx) => SafeArea(
@@ -281,14 +284,14 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
           children: [
             ListTile(
               leading: const Icon(Icons.all_inclusive),
-              title: const Text('كل التصنيفات'),
+              title: Text(l10n.allCategories),
               selected: provider.categoryFilter == null,
               onTap: () => Navigator.pop(sheetCtx, '__ALL__'),
             ),
             const Divider(height: 1),
             ...categories.map(
               (cat) => ListTile(
-                title: Text(cat),
+                title: Text(l10n.localizeCategoryName(cat)),
                 selected: provider.categoryFilter == cat,
                 onTap: () => Navigator.pop(sheetCtx, cat),
               ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../config/app_theme.dart';
+import '../core/l10n/app_localizations.dart';
 import '../core/utils/currency_formatter.dart';
 import '../core/utils/date_formatter.dart';
 import '../models/transaction_model.dart';
@@ -24,6 +25,7 @@ class TransactionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final isIncome = transaction.type == TransactionType.income;
     final amountColor =
         isIncome ? AppTheme.incomeColor : AppTheme.expenseColor;
@@ -36,6 +38,10 @@ class TransactionTile extends StatelessWidget {
     final badgeIcon = category?.icon ??
         (isIncome ? Icons.arrow_downward : Icons.arrow_upward);
 
+    final localizedCategory = l10n.localizeCategoryName(transaction.category);
+    final displayTitle = transaction.title.trim() == transaction.category.trim()
+        ? localizedCategory
+        : transaction.title;
     final showCategorySeparately =
         transaction.title.trim() != transaction.category.trim();
 
@@ -51,7 +57,7 @@ class TransactionTile extends StatelessWidget {
           child: Icon(badgeIcon, color: badgeColor, size: 21),
         ),
         title: Text(
-          transaction.title,
+          displayTitle,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
@@ -61,7 +67,7 @@ class TransactionTile extends StatelessWidget {
           children: [
             if (showCategorySeparately)
               Text(
-                transaction.category,
+                localizedCategory,
                 style: TextStyle(
                   fontSize: 12,
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -80,7 +86,10 @@ class TransactionTile extends StatelessWidget {
               ),
             if (showDate)
               Text(
-                DateFormatter.formatShortDate(transaction.date),
+                DateFormatter.formatShortDate(
+                  transaction.date,
+                  isArabic: l10n.isArabic,
+                ),
                 style: TextStyle(
                   fontSize: 11,
                   color: Theme.of(context).colorScheme.outline,
@@ -93,6 +102,7 @@ class TransactionTile extends StatelessWidget {
             transaction.amount,
             currency,
             isIncome: isIncome,
+            isArabic: l10n.isArabic,
           ),
           textDirection: TextDirection.ltr,
           style: TextStyle(
