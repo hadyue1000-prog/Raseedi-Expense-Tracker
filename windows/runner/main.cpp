@@ -27,7 +27,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
-  if (!window.Create(L"flutter_projects", origin, size)) {
+  if (!window.Create(L"\u0631\u0635\u064A\u062F\u064A - Rasidy", origin, size)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);

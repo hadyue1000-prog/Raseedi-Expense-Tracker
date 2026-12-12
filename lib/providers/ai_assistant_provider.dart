@@ -1,416 +1,450 @@
-// ============================================================================
-// اسم الملف: ai_assistant_provider.dart
-// وظيفة الملف: يُدير كل ما يخص المساعد الذكي (إرسال الرسائل، البث، تحليل البيانات).
-// علاقته بالمشروع: يشكل حلقة الوصل بين الشاشات (UI) وخدمة الذكاء الاصطناعي (GeminiService).
-// أين يتم استخدامه: في AiChatScreen و AiFinancialAssistantScreen.
-// ============================================================================
-
-// استيراد مكتبة لتحويل النصوص إلى JSON والعكس
 import 'dart:convert';
 import 'package:flutter/material.dart';
-// استيراد الخدمة التي تتواصل مع الإنترنت
-import '../services/gemini_service.dart';
-// استيراد قالب (Model) الرسالة
+import 'package:uuid/uuid.dart';
+import '../core/utils/currency_formatter.dart';
+import '../core/utils/date_formatter.dart';
+import '../data/repositories/app_repository.dart';
 import '../models/chat_message.dart';
+import '../models/transaction_model.dart';
+import '../services/ai_service.dart';
+import '../services/gemini_service.dart';
+import '../services/offline_transaction_parser.dart';
 
-// ==========================================
-// كلاس مزود مساعد الذكاء الاصطناعي (AiAssistantProvider)
-// ==========================================
-// نوع الكلاس ChangeNotifier:
-// وظيفته إدارة حالة الدردشة وتحديث الشاشات المرتبطة عند حدوث تغيير (مثل وصول حرف جديد).
+/// سياق مالي شامل يُمرّر للمساعد الذكي ليعطي إجابات دقيقة دون هلوسة.
+class AiFinancialContext {
+  final AppCurrency currency;
+  final DateTime selectedMonth;
+  final double monthlyIncome;
+  final double monthlyExpense;
+  final double totalBalance;
+  final double monthlyBudget;
+  final Map<String, double> spendingByCategory;
+  final List<TransactionModel> recentTransactions;
+  final List<String> expenseCategories;
+  final List<String> incomeCategories;
+
+  const AiFinancialContext({
+    required this.currency,
+    required this.selectedMonth,
+    required this.monthlyIncome,
+    required this.monthlyExpense,
+    required this.totalBalance,
+    required this.monthlyBudget,
+    required this.spendingByCategory,
+    required this.recentTransactions,
+    required this.expenseCategories,
+    required this.incomeCategories,
+  });
+}
+
+/// مزوّد المساعد المالي الذكي:
+/// - محادثة متعددة الأدوار (بذاكرة) ومحفوظة محلياً.
+/// - إخفاء كتلة JSON أثناء البث المباشر.
+/// - دعم استخراج عدة عمليات في رسالة واحدة.
+/// - حماية تامة ضد تداخل الطلبات أو مسح المحادثة أثناء البث (لا RangeError).
+/// - محلل محلي احتياطي يعمل بدون إنترنت عند انقطاع الاتصال أو غياب المفتاح.
 class AiAssistantProvider extends ChangeNotifier {
-  
-  // ======================================
-  // المتغيرات الخاصة (Private Variables)
-  // ======================================
+  final AppRepository _repository;
+  final AiService _aiService;
+  static const _uuid = Uuid();
 
-  // لمعرفة هل ننتظر رداً من الذكاء الاصطناعي الآن؟ (لإظهار دائرة التحميل)
+  String _userId = 'guest';
   bool _isLoading = false;
-  
-  // لتخزين رسالة الخطأ إن حدثت (مثل: لا يوجد إنترنت)
   String _errorMessage = '';
-  
-  // النص الوارد كاستجابة من الذكاء الاصطناعي للأسئلة العادية (ليس للدردشة)
-  String _aiResponse = '';
-  
-  // بيانات العملية المالية المستخرجة من كلام المستخدم (مثل: أكل، 50 ريال)
-  Map<String, dynamic>? _parsedTransaction;
-  
-  // قائمة بجميع الرسائل في شاشة الدردشة
-  final List<ChatMessage> _messages = [];
+  List<ChatMessage> _messages = [];
 
-  // ---- متغيرات خاصة بإعادة المحاولة (Retry) ----
-  // إذا فشل الإرسال بسبب ضعف الإنترنت، نحتاج للاحتفاظ بما قاله المستخدم 
-  // وبحالة حسابه وقت إرسال الرسالة، لكي نتمكن من إرسالها مرة أخرى عند ضغط زر "إعادة المحاولة".
-  String _retryUserText = '';
-  double _retryTotalIncome = 0;
-  double _retryTotalExpense = 0;
-  double _retryBalance = 0;
-  double _retryMonthlyBudget = 0;
+  // عداد أجيال الطلبات لمنع تعديل القائمة بعد clearChat أو reset أثناء بث جارٍ
+  int _requestEpoch = 0;
 
-  // ======================================
-  // دوال القراءة (Getters)
-  // ======================================
+  String _lastUserText = '';
+  AiFinancialContext? _lastContext;
+
+  AiAssistantProvider(
+    this._repository, {
+    AiService? aiService,
+  }) : _aiService = aiService ?? GeminiService();
+
   bool get isLoading => _isLoading;
   String get errorMessage => _errorMessage;
-  String get aiResponse => _aiResponse;
-  Map<String, dynamic>? get parsedTransaction => _parsedTransaction;
-  List<ChatMessage> get messages => _messages;
+  bool get isAiConfigured => _aiService.isConfigured;
+  List<ChatMessage> get messages => List.unmodifiable(_messages);
 
-  // ======================================
-  // رسالة الترحيب في المحادثة
-  // ======================================
-  // تُستدعى أول مرة تفتح فيها شاشة المحادثة.
-  void addWelcomeMessage() {
-    // نتحقق إن كانت القائمة فارغة كي لا نكرر الترحيب
-    if (_messages.isEmpty) {
-      _messages.add(
-        ChatMessage(
-          text:
-              'أهلاً بك! أنا مساعدك المالي الذكي. يمكنك إخباري بمصروفاتك اليومية '
-              '(مثل: "اتغديت بـ 50") أو طلب تحليل لمصروفاتك أو شخصيتك المالية. '
-              'كيف يمكنني مساعدتك اليوم؟',
-          isUser: false, // false يعني المساعد هو من أرسلها
-        ),
-      );
-      notifyListeners(); // تحديث الشاشة لإظهار الرسالة
-    }
-  }
-
-  // ======================================
-  // دالة إرسال رسالة دردشة مع نظام البث (Streaming)
-  // ======================================
-  // كيف تعمل؟
-  // 1. تُضيف رسالة المستخدم للشاشة.
-  // 2. تُضيف "فقاعة فارغة" للمساعد وتظهر علامة التحميل.
-  // 3. تتصل بـ GeminiService لجلب الرد حرفاً حرفاً.
-  // 4. تُحدث الفقاعة الفارغة بكل حرف جديد يصل وتطلب من الشاشة إعادة الرسم (notifyListeners).
-  Future<void> sendMessage(
-    String userText, {
-    required double totalIncome,
-    required double totalExpense,
-    required double balance,
-    required double monthlyBudget,
-  }) async {
-    // تجاهل النص الفارغ
-    if (userText.trim().isEmpty) return;
-
-    // تخزين البيانات للتمكن من إعادة الإرسال لو فشل الاتصال
-    _retryUserText = userText;
-    _retryTotalIncome = totalIncome;
-    _retryTotalExpense = totalExpense;
-    _retryBalance = balance;
-    _retryMonthlyBudget = monthlyBudget;
-
-    // 1. إضافة رسالة المستخدم للمحادثة فوراً
-    _messages.add(ChatMessage(text: userText, isUser: true));
-    
-    // تفعيل حالة التحميل وتصفير الأخطاء
-    _isLoading = true;
+  void loadForUser(String userId) {
+    _requestEpoch++;
+    _isLoading = false;
     _errorMessage = '';
+    _userId = userId;
+    _messages = _repository.loadChatMessages(userId);
+    if (_messages.isEmpty) {
+      _messages = [_buildWelcomeMessage()];
+    }
     notifyListeners();
-
-    // بناء النص الذي سيتم إرساله للذكاء الاصطناعي (الـ Prompt)
-    // نمرر له بيانات حساب المستخدم ليقدم رداً مبنياً على وضعه الحقيقي
-    final budgetUsage = monthlyBudget > 0
-        ? ((totalExpense / monthlyBudget) * 100).toStringAsFixed(1)
-        : '0';
-
-    final prompt = '''
-أنت مساعد مالي عربي ممتع وذكي ومفيد لطلاب الجامعة. أجب على رسالة المستخدم الأخيرة بأسلوب ودي وقصير.
-إليك بيانات حساب المستخدم الحالية للرجوع إليها إن طلب تحليلاً:
-- الدخل: $totalIncome ريال
-- المصروفات: $totalExpense ريال
-- الرصيد: $balance ريال
-- الميزانية: $monthlyBudget ريال (استُهلك منها $budgetUsage%)
-
-ملاحظة هامة جداً:
-إذا كانت رسالة المستخدم تعبر عن تسجيل مصروف أو دخل (مثال: "اتغديت ب 50"، "شحنت رصيد ب 200"، "أبوي أعطاني 1000"), 
-يجب عليك الرد كنص ودي، ثم إضافة كود JSON في نهاية الرسالة بالضبط بهذا التنسيق وبدون أي تغييرات في المفاتيح:
-```json
-{
-  "transaction": {
-    "type": "expense",
-    "amount": 50,
-    "category": "أكل",
-    "note": "غداء"
   }
-}
-```
-إذا لم تكن الرسالة تسجل عملية مالية، لا تضف أي JSON، فقط أجب بشكل طبيعي.
 
-رسالة المستخدم هي: "$userText"
-''';
-
-    // 2. إضافة فقاعة فارغة للمساعد (سنملؤها لاحقاً)
-    _messages.add(ChatMessage(text: '', isUser: false));
-    final int aiMsgIndex = _messages.length - 1; // نحتفظ برقم الرسالة في القائمة لنعدلها
+  void reset() {
+    _requestEpoch++;
+    _isLoading = false;
+    _errorMessage = '';
+    _userId = 'guest';
+    _messages = [];
+    _lastUserText = '';
+    _lastContext = null;
     notifyListeners();
+  }
 
-    try {
-      String fullResponse = ''; // مجمع النص
-
-      // 3 & 4. نستقبل النص قطعة قطعة باستخدام await for مع الـ Stream
-      await for (final chunk in GeminiService.sendMessageStream(prompt)) {
-        fullResponse += chunk;
-
-        // نحدث الفقاعة في الواجهة
-        // نستخدم copyWith لاستبدال النص القديم بالنص الجديد (المضاف إليه القطعة الجديدة)
-        _messages[aiMsgIndex] =
-            _messages[aiMsgIndex].copyWith(text: fullResponse);
-        
-        notifyListeners(); // إخبار الواجهة أن هناك حرفاً جديداً قد وصل
-      }
-
-      // ---- المعالجة النهائية بعد اكتمال وصول الرد ----
-      Map<String, dynamic>? parsedData;
-      String cleanText = fullResponse;
-
-      // نبحث هل الذكاء الاصطناعي أرسل كود JSON يمثل عملية مالية؟
-      if (fullResponse.contains('```json') && fullResponse.contains('```')) {
-        try {
-          // قص الجزء الذي يحتوي على JSON
-          final jsonStr =
-              fullResponse.split('```json').last.split('```').first.trim();
-          
-          // تحويله من نص إلى Map
-          final data = jsonDecode(jsonStr);
-          
-          if (data['transaction'] != null) {
-            parsedData = data['transaction'];
-            
-            // نحذف الـ JSON من النص المعروض للمستخدم ليكون مقروءاً
-            cleanText = fullResponse
-                .replaceAll(RegExp(r'```json[\s\S]*?```'), '')
-                .trim();
-          }
-        } catch (_) {
-          // تجاهل الخطأ في حالة فشل التحليل
-        }
-      }
-
-      // تحديث الرسالة بشريطها النهائي وتضمين بيانات العملية ليظهر زر "حفظ" في الشاشة
-      _messages[aiMsgIndex] = ChatMessage(
-        text: cleanText,
-        isUser: false,
-        parsedTransaction: parsedData,
-      );
-    } catch (e) {
-      // التعامل مع أخطاء الاتصال
-      final errorText = e.toString().replaceAll('Exception: ', '');
-      _errorMessage = errorText;
-
-      // نحدث الرسالة لنظهر رسالة الخطأ للمستخدم، ونفعل مؤشر الفشل (hasFailed = true)
-      // مما سيؤدي لظهور زر "إعادة المحاولة" في واجهة الدردشة.
-      _messages[aiMsgIndex] = _messages[aiMsgIndex].copyWith(
-        text: errorText,
-        hasFailed: true,
-      );
-    } finally {
-      // إيقاف مؤشر التحميل في جميع الأحوال (النجاح أو الفشل)
-      _isLoading = false;
+  void ensureWelcomeMessage() {
+    if (_messages.isEmpty) {
+      _messages = [_buildWelcomeMessage()];
       notifyListeners();
     }
   }
 
-  // ======================================
-  // دالة إعادة المحاولة (Retry)
-  // ======================================
-  // تُستدعى من زر إعادة المحاولة في رسالة المساعد الفاشلة
-  Future<void> retryLastMessage() async {
-    if (_retryUserText.isEmpty) return;
-
-    // حذف رسالة المساعد الفاشلة
-    if (_messages.isNotEmpty && !_messages.last.isUser) {
-      _messages.removeLast();
-    }
-    // حذف رسالة المستخدم المعلقة لكي نرسلها من جديد بشكل صحيح
-    if (_messages.isNotEmpty && _messages.last.isUser) {
-      _messages.removeLast();
-    }
-
-    // إرسال البيانات المخزنة من جديد
-    await sendMessage(
-      _retryUserText,
-      totalIncome: _retryTotalIncome,
-      totalExpense: _retryTotalExpense,
-      balance: _retryBalance,
-      monthlyBudget: _retryMonthlyBudget,
+  ChatMessage _buildWelcomeMessage() {
+    return ChatMessage(
+      id: _uuid.v4(),
+      text:
+          'أهلاً بك في رصيدي! أنا مساعدك المالي الذكي.\n'
+          'أخبرني بما صرفته أو استلمته باللهجة العادية (مثلاً: «اتغديت ب 1500 وركبت باص ب 300») '
+          'وسأجهّزها لك للحفظ فوراً، أو اسألني لتحليل مصروفاتك هذا الشهر.',
+      isUser: false,
     );
   }
 
-  // دالة لمسح محتوى المحادثة بالكامل (زر المكنسة)
-  void clearChat() {
-    _messages.clear();
-    _retryUserText = '';
-    addWelcomeMessage();
-    notifyListeners();
-  }
-
-  // دالة لتحديث حالة العملية إلى "تم الحفظ" لمنع تكرار الإدخال
-  void markMessageAsSaved(DateTime timestamp) {
-    // نبحث عن الرسالة عن طريق الوقت (لأنه مميز لكل رسالة)
-    final index = _messages.indexWhere((m) => m.timestamp == timestamp);
-    if (index != -1) {
-      _messages[index] = _messages[index].copyWith(isSaved: true);
-      notifyListeners();
-    }
-  }
-
-  // ======================================
-  // دوال شاشة الأدوات الإضافية للذكاء الاصطناعي
-  // ======================================
-
-  // دالة لتحليل بيانات المستخدم وإعطاء نصائح
-  Future<void> analyzeExpenses({
-    required double totalIncome,
-    required double totalExpense,
-    required double balance,
-    required double monthlyBudget,
-    required String topCategory,
-    required int transactionCount,
+  Future<void> sendMessage(
+    String userText, {
+    required AiFinancialContext financialContext,
   }) async {
+    final trimmed = userText.trim();
+    if (trimmed.isEmpty || _isLoading) return;
+
+    _lastUserText = trimmed;
+    _lastContext = financialContext;
+
+    final int currentEpoch = ++_requestEpoch;
+
+    // 1. إضافة رسالة المستخدم
+    final userMsg = ChatMessage(
+      id: _uuid.v4(),
+      text: trimmed,
+      isUser: true,
+    );
+    _messages = [..._messages, userMsg];
     _isLoading = true;
     _errorMessage = '';
-    _aiResponse = '';
     notifyListeners();
 
-    // هنا نطلب الرد دفعة واحدة (ليس بالبث) 
-    final prompt = '''
-أنت مستشار مالي ذكي لطلاب الجامعة. قدّم تحليلاً مالياً مفيداً ومشجعاً للمستخدم باللغة العربية.
+    // 2. إذا لم يكن الذكاء الاصطناعي مضبوطاً، نفعّل المحلل المحلي مباشرة
+    if (!_aiService.isConfigured) {
+      await _respondWithOfflineFallback(trimmed, financialContext, currentEpoch);
+      return;
+    }
 
-بيانات المستخدم:
-- إجمالي الدخل: $totalIncome ريال
-- إجمالي المصروفات: $totalExpense ريال
-- الرصيد المتبقي: $balance ريال
-- الميزانية الشهرية: $monthlyBudget ريال
-- أكثر فئة إنفاقاً: $topCategory
-- عدد العمليات المسجّلة: $transactionCount عملية
+    // 3. بناء سجل المحادثة (آخر 10 رسائل صالحة)
+    final history = _buildHistoryForApi();
+    final systemInstruction = _buildSystemInstruction(financialContext);
 
-اكتب تحليلاً قصيراً ومفيداً يشمل:
-1. تقييم الوضع المالي الحالي
-2. ملاحظة إيجابية عن نقطة قوة
-3. نصيحة عملية واحدة للتحسين
-4. تشجيع ختامي
-
-الرد يجب أن يكون باللغة العربية وبأسلوب ودي ومشجع.
-''';
+    final aiMsgId = _uuid.v4();
+    _messages = [
+      ..._messages,
+      ChatMessage(id: aiMsgId, text: '', isUser: false),
+    ];
+    notifyListeners();
 
     try {
-      _aiResponse = await GeminiService.sendMessage(prompt);
+      final buffer = StringBuffer();
+
+      await for (final chunk in _aiService.streamChat(
+        systemInstruction: systemInstruction,
+        history: history,
+      )) {
+        // إذا مسح المستخدم المحادثة أو سجّل خروجاً أثناء البث، نتوقف بأمان
+        if (currentEpoch != _requestEpoch) return;
+
+        buffer.write(chunk);
+        final visibleText = _stripJsonForDisplay(buffer.toString());
+        _updateMessageById(
+          aiMsgId,
+          (msg) => msg.copyWith(text: visibleText),
+        );
+        notifyListeners();
+      }
+
+      if (currentEpoch != _requestEpoch) return;
+
+      final fullResponse = buffer.toString();
+      final extracted = parseTransactionsFromResponse(fullResponse);
+      final cleanText = _stripJsonFinal(fullResponse);
+
+      _updateMessageById(
+        aiMsgId,
+        (msg) => msg.copyWith(
+          text: cleanText.isEmpty && extracted.isNotEmpty
+              ? 'جهّزت لك العمليات التالية، راجعها واضغط حفظ:'
+              : cleanText,
+          parsedTransactions: extracted,
+        ),
+      );
+      await _repository.saveChatMessages(_userId, _messages);
     } catch (e) {
-      _errorMessage = e.toString().replaceAll('Exception: ', '');
+      if (currentEpoch != _requestEpoch) return;
+
+      // محاولة الاستخراج المحلي الاحتياطي عند فشل الاتصال بالإنترنت
+      final offlineParsed = OfflineTransactionParser.parse(
+        trimmed,
+        availableExpenseCategories: financialContext.expenseCategories,
+        availableIncomeCategories: financialContext.incomeCategories,
+      );
+
+      final errText = e.toString().replaceFirst('Exception: ', '');
+      _errorMessage = errText;
+
+      if (offlineParsed.isNotEmpty) {
+        _updateMessageById(
+          aiMsgId,
+          (msg) => msg.copyWith(
+            text:
+                'تعذّر الاتصال بالإنترنت ($errText)، لكنني تعرّفت على العمليات محلياً دون إنترنت! يمكنك مراجعتها وحفظها الآن:',
+            parsedTransactions: offlineParsed,
+            isOfflineFallback: true,
+            hasFailed: false,
+          ),
+        );
+        await _repository.saveChatMessages(_userId, _messages);
+      } else {
+        _updateMessageById(
+          aiMsgId,
+          (msg) => msg.copyWith(
+            text: errText,
+            hasFailed: true,
+          ),
+        );
+      }
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (currentEpoch == _requestEpoch) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
   }
 
-  // دالة لتحليل شخصية المستخدم المالية بناءً على نسبة إنفاقه
-  Future<void> analyzeFinancialPersonality({
-    required double totalIncome,
-    required double totalExpense,
-    required double monthlyBudget,
-    required double balance,
+  Future<void> _respondWithOfflineFallback(
+    String userText,
+    AiFinancialContext ctx,
+    int epoch,
+  ) async {
+    final parsed = OfflineTransactionParser.parse(
+      userText,
+      availableExpenseCategories: ctx.expenseCategories,
+      availableIncomeCategories: ctx.incomeCategories,
+    );
+
+    final replyText = parsed.isNotEmpty
+        ? 'تم التحليل محلياً (بدون اتصال Gemini). راجع التفاصيل واضغط «حفظ»:'
+        : 'المساعد السحابي غير مفعّل حالياً، ولم أجد مبلغاً في رسالتك لتسجيله محلياً.\n'
+            'جرّب كتابة عملية تحتوي على رقم (مثل: «اتغديت ب 1500») أو أضف إعدادات Gemini من شاشة الإعدادات.';
+
+    if (epoch != _requestEpoch) return;
+
+    _messages = [
+      ..._messages,
+      ChatMessage(
+        id: _uuid.v4(),
+        text: replyText,
+        isUser: false,
+        parsedTransactions: parsed,
+        isOfflineFallback: true,
+      ),
+    ];
+    _isLoading = false;
+    notifyListeners();
+    await _repository.saveChatMessages(_userId, _messages);
+  }
+
+  Future<void> retryLastMessage() async {
+    if (_isLoading || _lastUserText.isEmpty || _lastContext == null) return;
+
+    final next = [..._messages];
+    if (next.isNotEmpty && !next.last.isUser && next.last.hasFailed) {
+      next.removeLast();
+    }
+    if (next.isNotEmpty && next.last.isUser) {
+      next.removeLast();
+    }
+    _messages = next;
+    notifyListeners();
+
+    await sendMessage(_lastUserText, financialContext: _lastContext!);
+  }
+
+  Future<void> clearChat() async {
+    _requestEpoch++;
+    _isLoading = false;
+    _errorMessage = '';
+    _lastUserText = '';
+    _messages = [_buildWelcomeMessage()];
+    await _repository.saveChatMessages(_userId, _messages);
+    notifyListeners();
+  }
+
+  Future<void> markTransactionAsSaved({
+    required String messageId,
+    required String parsedTransactionId,
   }) async {
-    _isLoading = true;
-    _errorMessage = '';
-    _aiResponse = '';
+    _updateMessageById(messageId, (msg) {
+      final updatedList = msg.parsedTransactions.map((t) {
+        if (t.id == parsedTransactionId) {
+          return t.copyWith(isSaved: true);
+        }
+        return t;
+      }).toList();
+      return msg.copyWith(parsedTransactions: updatedList);
+    });
+    await _repository.saveChatMessages(_userId, _messages);
     notifyListeners();
-
-    // حساب نسبة الصرف إلى الدخل
-    final spendingRate = totalIncome > 0
-        ? ((totalExpense / totalIncome) * 100).toStringAsFixed(0)
-        : '0';
-
-    final prompt = '''
-أنت خبير في علم النفس المالي. حلّل شخصية المستخدم المالية بناءً على بياناته.
-
-بيانات المستخدم:
-- الدخل: $totalIncome ريال
-- المصروفات: $totalExpense ريال
-- نسبة الإنفاق: $spendingRate%
-- الرصيد: $balance ريال
-- الميزانية المحددة: $monthlyBudget ريال
-
-قدّم تحليلاً للشخصية المالية يشمل:
-1. نوع الشخصية المالية
-2. أبرز صفاتك المالية
-3. نقاط القوة
-4. مجالات التطوير
-5. نصيحة مخصصة
-
-الرد يجب أن يكون باللغة العربية وممتعاً ومشجعاً.
-''';
-
-    try {
-      _aiResponse = await GeminiService.sendMessage(prompt);
-    } catch (e) {
-      _errorMessage = e.toString().replaceAll('Exception: ', '');
-    } finally {
-      _isLoading = false;
-      notifyListeners();
-    }
   }
 
-  // دالة لتحويل نص مباشر لعملية مسجلة في شاشة الأدوات
-  Future<void> convertTextToTransaction(String text) async {
-    _isLoading = true;
-    _errorMessage = '';
-    _aiResponse = '';
-    _parsedTransaction = null;
-    notifyListeners();
+  void _updateMessageById(
+    String id,
+    ChatMessage Function(ChatMessage) transform,
+  ) {
+    final index = _messages.indexWhere((m) => m.id == id);
+    if (index == -1) return;
+    final next = [..._messages];
+    next[index] = transform(next[index]);
+    _messages = next;
+  }
 
-    final prompt = '''
-أنت مساعد ذكي لتسجيل العمليات المالية. حوّل الجملة التالية إلى عملية مالية.
+  List<AiChatTurn> _buildHistoryForApi() {
+    // نستبعد الرسائل الفاشلة أو الفارغة ونأخذ آخر 10 أدوار مع ضمان تناوب user/model الصارم
+    final valid = _messages
+        .where((m) => !m.hasFailed && m.text.trim().isNotEmpty)
+        .toList();
+    final recent =
+        valid.length > 10 ? valid.sublist(valid.length - 10) : valid;
 
-الجملة: "$text"
+    // Gemini يتطلب أن تبدأ المحادثة برسالة user وأن تتناوب الأدوار دون تكرار متتالٍ
+    final startIndex = recent.indexWhere((m) => m.isUser);
+    if (startIndex == -1) return const [];
 
-إذا كانت الجملة تعبّر عن مصروف أو دخل:
-- أجب بجملة قصيرة ثم أضف JSON بهذا التنسيق الدقيق:
+    final normalized = <AiChatTurn>[];
+    for (final m in recent.sublist(startIndex)) {
+      final role = m.isUser ? 'user' : 'model';
+      if (normalized.isNotEmpty && normalized.last.role == role) {
+        // دمج الرسالتين المتتاليتين من نفس الدور لتفادي خطأ HTTP 400 من Gemini
+        final prev = normalized.removeLast();
+        normalized.add(AiChatTurn(role: role, text: '${prev.text}\n${m.text}'));
+      } else {
+        normalized.add(AiChatTurn(role: role, text: m.text));
+      }
+    }
+    return normalized;
+  }
+
+  String _buildSystemInstruction(AiFinancialContext ctx) {
+    final cur = ctx.currency.symbol;
+    final monthLabel = DateFormatter.formatMonthYear(ctx.selectedMonth);
+    final budgetUsage = ctx.monthlyBudget > 0
+        ? '${((ctx.monthlyExpense / ctx.monthlyBudget) * 100).toStringAsFixed(1)}%'
+        : 'لم تُحدد ميزانية بعد';
+
+    final categoriesBreakdown = ctx.spendingByCategory.isEmpty
+        ? 'لا توجد مصروفات هذا الشهر بعد.'
+        : ctx.spendingByCategory.entries
+            .map(
+              (e) =>
+                  '- ${e.key}: ${CurrencyFormatter.formatNumber(e.value)} $cur',
+            )
+            .join('\n');
+
+    final recentList = ctx.recentTransactions.isEmpty
+        ? 'لا توجد عمليات مسجلة بعد.'
+        : ctx.recentTransactions.take(8).map((t) {
+            final sign = t.type == TransactionType.income ? '+' : '-';
+            return '- [${DateFormatter.formatShortDate(t.date)}] ${t.title} (${t.category}): $sign${CurrencyFormatter.formatNumber(t.amount)} $cur';
+          }).join('\n');
+
+    return '''
+أنت «رصيدي»، مساعد مالي عربي ذكي وعملي وودود، تساعد المستخدم على متابعة مصروفاته وميزانيته بدقة.
+التزم بالإجابة بالعربية بأسلوب مختصر ومفيد وبناءً على البيانات الحقيقية أدناه فقط (لا تخترع أرقاماً غير موجودة).
+
+بيانات المستخدم لشهر ($monthLabel) بعملة (${ctx.currency.fullName} / $cur):
+- الرصيد الإجمالي الحالي: ${CurrencyFormatter.formatNumber(ctx.totalBalance)} $cur
+- دخل هذا الشهر: ${CurrencyFormatter.formatNumber(ctx.monthlyIncome)} $cur
+- مصروفات هذا الشهر: ${CurrencyFormatter.formatNumber(ctx.monthlyExpense)} $cur
+- الميزانية الشهرية: ${CurrencyFormatter.formatNumber(ctx.monthlyBudget)} $cur (نسبة الاستهلاك: $budgetUsage)
+
+توزيع مصروفات هذا الشهر حسب التصنيف:
+$categoriesBreakdown
+
+آخر العمليات المسجلة:
+$recentList
+
+تصنيفات المصروفات المتاحة لدى المستخدم: ${ctx.expenseCategories.join('، ')}
+تصنيفات الدخل المتاحة لدى المستخدم: ${ctx.incomeCategories.join('، ')}
+
+قواعد تسجيل العمليات (مهم جداً):
+إذا ذكرت رسالة المستخدم عملية مالية واحدة أو أكثر (صرف أو دخل)، اكتب رداً ودوداً قصيراً ثم أضف في نهاية الرد كتلة JSON واحدة فقط بالتنسيق التالي (واختر التصنيف من قوائم المستخدم أعلاه):
 ```json
 {
-  "transaction": {
-    "type": "expense",
-    "amount": 25,
-    "category": "أكل",
-    "note": "غداء"
-  }
+  "transactions": [
+    {
+      "type": "expense",
+      "amount": 1500,
+      "category": "أكل",
+      "title": "غداء",
+      "note": "اتغديت ب 1500"
+    }
+  ]
 }
 ```
-- النوع: "expense" للمصروف، "income" للدخل
-- التصنيف: اختر من (أكل، مواصلات، دراسة، إنترنت، سكن، أخرى، دخل)
-
-إذا لم تكن الجملة تعبّر عن عملية مالية، اشرح ذلك بودٍّ بدون JSON.
+- إذا لم تتضمن الرسالة تسجيل عملية مالية جديدة، لا تضف أي JSON نهائياً.
 ''';
-
-    try {
-      final response = await GeminiService.sendMessage(prompt);
-      _aiResponse = response;
-
-      if (response.contains('```json') && response.contains('```')) {
-        try {
-          final jsonStr =
-              response.split('```json').last.split('```').first.trim();
-          final data = jsonDecode(jsonStr);
-          if (data['transaction'] != null) {
-            _parsedTransaction = data['transaction'];
-          }
-        } catch (_) {}
-      }
-    } catch (e) {
-      _errorMessage = e.toString().replaceAll('Exception: ', '');
-    } finally {
-      _isLoading = false;
-      notifyListeners();
-    }
   }
 
-  // تنظيف الرد المؤقت للأدوات
-  void clearResponse() {
-    _aiResponse = '';
-    _parsedTransaction = null;
-    _errorMessage = '';
-    notifyListeners();
+  /// إخفاء كتلة JSON أثناء البث المباشر كي لا تظهر الأكواد أمام المستخدم.
+  static String _stripJsonForDisplay(String raw) {
+    final fenceIndex = raw.indexOf('```');
+    if (fenceIndex == -1) return raw;
+    return raw.substring(0, fenceIndex).trimRight();
+  }
+
+  static String _stripJsonFinal(String raw) {
+    return raw
+        .replaceAll(RegExp(r'```(?:json)?[\s\S]*?```'), '')
+        .trim();
+  }
+
+  /// استخراج قائمة عمليات (واحدة أو أكثر) من رد النموذج بأمان تام.
+  static List<ParsedTransaction> parseTransactionsFromResponse(String response) {
+    final match = RegExp(r'```(?:json)?\s*([\s\S]*?)```').firstMatch(response);
+    if (match == null) return const [];
+
+    final jsonStr = match.group(1)?.trim() ?? '';
+    if (jsonStr.isEmpty) return const [];
+
+    try {
+      final decoded = jsonDecode(jsonStr);
+      if (decoded is! Map) return const [];
+
+      final results = <ParsedTransaction>[];
+      if (decoded['transactions'] is List) {
+        for (final item in decoded['transactions'] as List) {
+          final parsed = ParsedTransaction.tryFromJson(
+            item,
+            fallbackId: _uuid.v4(),
+          );
+          if (parsed != null) results.add(parsed);
+        }
+      } else if (decoded['transaction'] is Map) {
+        final parsed = ParsedTransaction.tryFromJson(
+          decoded['transaction'],
+          fallbackId: _uuid.v4(),
+        );
+        if (parsed != null) results.add(parsed);
+      }
+      return results;
+    } catch (_) {
+      return const [];
+    }
   }
 }

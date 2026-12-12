@@ -1,39 +1,66 @@
-// ============================================================================
-// اسم الملف: user_model.dart
-// وظيفة الملف: يحتوي على نموذج (Model) يمثل بيانات المستخدم داخل التطبيق.
-// علاقته بالمشروع: يُستخدم لتخزين وتمرير بيانات المستخدم (مثل الاسم والإيميل) بين الشاشات.
-// أين يتم استخدامه: يتم استخدامه بشكل أساسي داخل AuthProvider لإدارة حالة تسجيل الدخول.
-// ============================================================================
-
-// هذا الكلاس يمثل المستخدم في التطبيق
-// لماذا نستخدم Model؟
-// بدلاً من تمرير الاسم (String) والإيميل (String) بشكل منفصل لكل شاشة، 
-// نجمعها في "قالب" واحد (Object) يسمى UserModel لسهولة التعامل معها وترتيب الكود.
+/// نموذج بيانات المستخدم.
 class UserModel {
-  
-  // ==========================================
-  // الخصائص (Properties)
-  // ==========================================
-  
-  // اسم المستخدم
-  // نوع البيانات String (نص)
-  // يتم استخدامه لعرض رسالة الترحيب في الشاشة الرئيسية (Home Screen)
-  final String name; 
-  
-  // البريد الإلكتروني للمستخدم
-  // نوع البيانات String (نص)
-  // يُستخدم لتعريف المستخدم (كمعرف فريد) في النظام
+  final String id;
+  final String name;
   final String email;
+  final String role;
+  final bool isGuest;
 
-  // ==========================================
-  // البنّاء (Constructor)
-  // ==========================================
-  
-  // هذه الدالة (Constructor) تُستدعى عند إنشاء مستخدم جديد في الكود
-  // كلمة required تعني أنه لا يمكن إنشاء مستخدم بدون إعطاء اسم وإيميل.
-  // مثال على الاستخدام: UserModel user = UserModel(name: 'أحمد', email: 'ahmed@test.com');
-  UserModel({
-    required this.name, 
-    required this.email
+  const UserModel({
+    required this.id,
+    required this.name,
+    required this.email,
+    this.role = 'طالب جامعي',
+    this.isGuest = false,
   });
+
+  UserModel copyWith({
+    String? id,
+    String? name,
+    String? email,
+    String? role,
+    bool? isGuest,
+  }) {
+    return UserModel(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      email: email ?? this.email,
+      role: role ?? this.role,
+      isGuest: isGuest ?? this.isGuest,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'name': name,
+      'email': email,
+      'role': role,
+      'isGuest': isGuest,
+    };
+  }
+
+  factory UserModel.fromJson(Map<String, dynamic> json) {
+    return UserModel(
+      id: json['id']?.toString() ?? 'guest',
+      name: json['name']?.toString() ?? 'مستخدم',
+      email: json['email']?.toString() ?? '',
+      role: json['role']?.toString() ?? 'طالب جامعي',
+      isGuest: json['isGuest'] == true,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is UserModel &&
+        other.id == id &&
+        other.name == name &&
+        other.email == email &&
+        other.role == role &&
+        other.isGuest == isGuest;
+  }
+
+  @override
+  int get hashCode => Object.hash(id, name, email, role, isGuest);
 }

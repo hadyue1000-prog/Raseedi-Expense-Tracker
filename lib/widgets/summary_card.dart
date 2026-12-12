@@ -1,114 +1,101 @@
-// ============================================================================
-// اسم الملف: summary_card.dart
-// وظيفة الملف: يحتوي على تصميم بطاقة (Card) لعرض ملخص الأرقام (الرصيد، الدخل، المصروفات).
-// علاقته بالمشروع: تصميم موحد لعرض المعلومات المالية الهامة بشكل بارز وجميل.
-// أين يتم استخدامه: بشكل رئيسي في شاشة الصفحة الرئيسية (HomeScreen).
-// ============================================================================
-
 import 'package:flutter/material.dart';
 
-// ==========================================
-// كلاس بطاقة الملخص المخصصة (SummaryCard)
-// ==========================================
-// نوع الكلاس StatelessWidget:
-// يعرض البيانات التي نمررها له فقط ولا تتغير حالته من داخله.
+/// بطاقة ملخص مالي قابلة للنقر مع FittedBox لمنع التفاف أو خروج الأرقام الكبيرة.
 class SummaryCard extends StatelessWidget {
-  
-  // ==========================================
-  // المتغيرات (خصائص البطاقة)
-  // ==========================================
-  
-  // عنوان البطاقة (مثال: "الرصيد الحالي"، "إجمالي الدخل")
-  final String title;   
-  
-  // المبلغ المراد عرضه كنص (مثال: "2500")
-  final String amount;  
-  
-  // اللون الأساسي للبطاقة (سيُستخدم للأيقونة والنص ولون الخلفية الشفاف)
-  // مثال: أخضر للدخل، أحمر للمصروفات، بنفسجي للرصيد
-  final Color color;    
-  
-  // الأيقونة المعروضة بجانب العنوان
-  final IconData icon;  
+  final String title;
+  final String amountText;
+  final String currencyLabel;
+  final Color color;
+  final IconData icon;
+  final VoidCallback? onTap;
+  final Widget? footer;
 
-  // ==========================================
-  // البنّاء (Constructor)
-  // ==========================================
   const SummaryCard({
     super.key,
     required this.title,
-    required this.amount,
+    required this.amountText,
+    required this.currencyLabel,
     required this.color,
     required this.icon,
+    this.onTap,
+    this.footer,
   });
 
-  // ==========================================
-  // دالة البناء (build)
-  // ==========================================
   @override
   Widget build(BuildContext context) {
-    // نستخدم Container لبناء صندوق له خلفية وإطار
-    return Container(
-      // المسافة الداخلية (Padding) حول المحتوى
-      padding: const EdgeInsets.all(16),
-      
-      // تزيين الصندوق (BoxDecoration)
-      decoration: BoxDecoration(
-        // لون الخلفية: نفس اللون المرر لكن بشفافية 10% (0.1) ليكون باهتاً وجميلاً
-        color: color.withValues(alpha: 0.1), 
-        
-        // تدوير زوايا الصندوق
-        borderRadius: BorderRadius.circular(12),
-        
-        // إضافة إطار خارجي (Border) رفيع بنفس اللون بشفافية 30%
-        border: Border.all(color: color.withValues(alpha: 0.3)),
-      ),
-      
-      // نستخدم Column لترتيب العناصر فوق بعضها (العنوان فوق الرقم)
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.end, // محاذاة لليمين
-        children: [
-          
-          // 1. الأيقونة والعنوان بجانب بعضهما في صف (Row)
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+    return Material(
+      color: color.withValues(alpha: 0.1),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: color.withValues(alpha: 0.28)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                title,
-                style: TextStyle(
-                  color: color,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 13,
+              Row(
+                children: [
+                  Icon(icon, color: color, size: 18),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      title,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: color,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                  if (onTap != null)
+                    Icon(
+                      Icons.navigate_next,
+                      size: 18,
+                      color: color.withValues(alpha: 0.7),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Text(
+                      amountText,
+                      style: TextStyle(
+                        color: color,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      currencyLabel,
+                      style: TextStyle(
+                        color: color.withValues(alpha: 0.8),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 6), // مسافة بين الأيقونة والعنوان
-
-               Icon(icon, color: color, size: 20),
-
+              if (footer != null) ...[
+                const SizedBox(height: 10),
+                footer!,
+              ],
             ],
           ),
-          
-          const SizedBox(height: 8), // مسافة بين العنوان والرقم
-          
-          // 2. الرقم (المبلغ) بخط كبير وواضح
-          Text(
-            amount,
-            style: TextStyle(
-              color: color,
-              fontWeight: FontWeight.bold, // خط عريض
-              fontSize: 20,
-            ),
-          ),
-          
-          // 3. وحدة العملة (ريال) بخط أصغر وبشفافية 70%
-          Text(
-            'ريال',
-            style: TextStyle(
-              color: color.withValues(alpha: 0.7),
-              fontSize: 12,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

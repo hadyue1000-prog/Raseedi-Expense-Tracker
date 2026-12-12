@@ -1,82 +1,78 @@
-// ============================================================================
-// اسم الملف: profile_screen.dart
-// وظيفة الملف: شاشة تعرض معلومات حساب المستخدم وملخصاً لنشاطه المالي.
-// علاقته بالمشروع: تستخدم بيانات AuthProvider لعرض الاسم والايميل، وبيانات TransactionProvider لعرض الرصيد والعمليات.
-// أين يتم استخدامه: يُنقل إليها من "الملف الشخصي" في شاشة الإعدادات.
-// ============================================================================
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-
+import '../config/app_theme.dart';
+import '../core/utils/currency_formatter.dart';
+import '../core/utils/validators.dart';
 import '../providers/auth_provider.dart';
+import '../providers/theme_provider.dart';
 import '../providers/transaction_provider.dart';
-import 'ai_chat_screen.dart';
+import '../widgets/custom_text_field.dart';
 
-// ==========================================
-// كلاس شاشة الملف الشخصي (ProfileScreen)
-// ==========================================
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
+  Future<void> _editProfile(BuildContext context) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => const _EditProfileDialog(),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    // 1. قراءة بيانات المستخدم (اسمه، ايميله)
-    final authProvider = Provider.of<AuthProvider>(context);
-    
-    // 2. قراءة بيانات العمليات (الرصيد، عدد العمليات، المصروفات)
-    final transProvider = Provider.of<TransactionProvider>(context);
+    final theme = Theme.of(context);
+    final auth = context.watch<AuthProvider>();
+    final tx = context.watch<TransactionProvider>();
+    final currency = context.watch<ThemeProvider>().currency;
+
+    // استخدام characters.first لحماية الأسماء التي تبدأ بإيموجي
+    final initial = auth.userName.trim().isNotEmpty
+        ? auth.userName.trim().characters.first.toUpperCase()
+        : 'م';
+
+    final headerBg =
+        theme.appBarTheme.backgroundColor ?? theme.colorScheme.primary;
 
     return Scaffold(
-      
-      // الشريط العلوي (بنفسجي)
       appBar: AppBar(
         title: const Text('الملف الشخصي'),
-        backgroundColor: const Color(0xFF2f8f83),
-        foregroundColor: Colors.white,
+        actions: [
+          IconButton(
+            tooltip: 'تعديل الملف الشخصي',
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () => _editProfile(context),
+          ),
+        ],
       ),
-      
       body: SingleChildScrollView(
         child: Column(
           children: [
-            
-            // ==========================================
-            // القسم العلوي (البطاقة البنفسجية وصورة المستخدم)
-            // ==========================================
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 30),
-              decoration: const BoxDecoration(
-                color: Color(0xFF2f8f83),
-                // تدوير الزوايا السفلية فقط لتبدو متصلة بالشريط العلوي
-                borderRadius: BorderRadius.only(
-                  bottomLeft: Radius.circular(30),
-                  bottomRight: Radius.circular(30),
+              padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
+              decoration: BoxDecoration(
+                color: headerBg,
+                borderRadius: const BorderRadius.vertical(
+                  bottom: Radius.circular(28),
                 ),
               ),
               child: Column(
                 children: [
-                  
-                  // صورة المستخدم (دائرة بيضاء بداخلها الحرف الأول من اسمه)
                   CircleAvatar(
-                    radius: 50,
+                    radius: 44,
                     backgroundColor: Colors.white,
                     child: Text(
-                      // التحقق: إذا كان الاسم ليس فارغاً، نأخذ الحرف الأول (index 0) ونكبره
-                      authProvider.userName.isNotEmpty
-                          ? authProvider.userName[0].toUpperCase()
-                          : 'م', // إذا كان فارغاً لأي سبب نضع حرف الميم افتراضياً
+                      initial,
                       style: const TextStyle(
-                        fontSize: 40,
+                        fontSize: 34,
                         fontWeight: FontWeight.bold,
-                        color: Color(0xFF2f8f83), // الحرف باللون البنفسجي
+                        color: AppTheme.primaryColor,
                       ),
                     ),
                   ),
-                  const SizedBox(height: 14),
-                  
-                  // اسم المستخدم
+                  const SizedBox(height: 12),
                   Text(
-                    authProvider.userName,
+                    auth.userName,
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 22,
@@ -84,10 +80,10 @@ class ProfileScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  
-                  // البريد الإلكتروني (لون أبيض شفاف قليلاً)
                   Text(
-                    authProvider.userEmail,
+                    auth.isGuest
+                        ? 'وضع محلي (بدون حساب)'
+                        : auth.userEmail,
                     style: const TextStyle(
                       color: Colors.white70,
                       fontSize: 14,
@@ -96,150 +92,96 @@ class ProfileScreen extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 20),
-
-            // ==========================================
-            // قسم ملخص النشاط (3 صناديق صغيرة)
-            // ==========================================
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.all(16),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'ملخص النشاط',
-                    style: TextStyle(
-                      fontSize: 18,
+                  Text(
+                    'ملخص النشاط الإجمالي',
+                    style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   const SizedBox(height: 12),
-
-                  // الأرقام مرتبة بجانب بعضها
                   Row(
                     children: [
-                      // صندوق: إجمالي عدد العمليات المسجلة
                       Expanded(
-                        child: _buildActivityCard(
-                          label: 'عمليات',
-                          value: '${transProvider.transactions.length}',
-                          icon: Icons.receipt,
-                          color: Theme.of(context).colorScheme.primary,
+                        child: _ActivityBox(
+                          label: 'العمليات',
+                          value: '${tx.transactions.length}',
+                          icon: Icons.receipt_outlined,
+                          color: theme.colorScheme.primary,
                         ),
                       ),
                       const SizedBox(width: 10),
-                      
-                      // صندوق: الرصيد الحالي
                       Expanded(
-                        child: _buildActivityCard(
+                        child: _ActivityBox(
                           label: 'الرصيد',
-                          value: '${transProvider.getBalance().toStringAsFixed(0)} ر',
-                          icon: Icons.account_balance_wallet,
-                          color: const Color(0xFF2f8f83),
+                          value: CurrencyFormatter.format(
+                            tx.getBalance(),
+                            currency,
+                          ),
+                          icon: Icons.account_balance_wallet_outlined,
+                          color: AppTheme.primaryColor,
                         ),
                       ),
                       const SizedBox(width: 10),
-                      
-                      // صندوق: إجمالي ما صرفه
                       Expanded(
-                        child: _buildActivityCard(
-                          label: 'مصروف',
-                          value: '${transProvider.getTotalExpense().toStringAsFixed(0)} ر',
+                        child: _ActivityBox(
+                          label: 'المصروفات',
+                          value: CurrencyFormatter.format(
+                            tx.getTotalExpense(),
+                            currency,
+                          ),
                           icon: Icons.arrow_upward,
-                          color: Colors.red,
+                          color: AppTheme.expenseColor,
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 20),
-
-                  // ==========================================
-                  // قسم بيانات الحساب (الاسم، الايميل، النوع)
-                  // ==========================================
-                  const Text(
+                  const SizedBox(height: 22),
+                  Text(
                     'بيانات الحساب',
-                    style: TextStyle(
-                      fontSize: 18,
+                    style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  
-                  // استخدام دالة مساعدة لإنشاء صفوف المعلومات
-                  _buildInfoRow(
-                    icon: Icons.person,
-                    label: 'الاسم',
-                    value: authProvider.userName,
-                  ),
-                  const Divider(), // خط فاصل خفيف
-                  
-                  _buildInfoRow(
-                    icon: Icons.email,
-                    label: 'البريد الإلكتروني',
-                    value: authProvider.userEmail,
-                  ),
-                  const Divider(),
-                  
-                  // معلومة ثابتة مخصصة لجمهور التطبيق (الطلاب)
-                  _buildInfoRow(
-                    icon: Icons.school,
-                    label: 'النوع',
-                    value: 'طالب جامعي',
-                  ),
-                  const Divider(),
-                  const SizedBox(height: 12),
-
-                  // ==========================================
-                  // زر بارز للمساعد المالي الذكي
-                  // ==========================================
-                  GestureDetector(
-                    // عند الضغط يفتح شاشة الدردشة
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const AiChatScreen(),
+                  const SizedBox(height: 10),
+                  Card(
+                    child: Column(
+                      children: [
+                        ListTile(
+                          leading: const Icon(
+                            Icons.person_outline,
+                            color: AppTheme.primaryColor,
+                          ),
+                          title: const Text('الاسم'),
+                          subtitle: Text(auth.userName),
                         ),
-                      );
-                    },
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        // خلفية متدرجة (Gradient) لتبدو مميزة وعصرية
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF2f8f83), Color.fromARGB(255, 31, 92, 85)],
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Icon(Icons.arrow_back_ios, color: Colors.white70, size: 16),
-
-                          Row(children: [
-
-
-                           
-                             Text(
-                              'المساعد المالي الذكي',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 15,
-                              ),
-                            
-                          ),SizedBox(width: 12),
-                           Icon(Icons.auto_awesome, color: Colors.white, size: 24),
-                          
-                          ],)
+                        const Divider(height: 1),
+                        if (!auth.isGuest) ...[
+                          ListTile(
+                            leading: const Icon(
+                              Icons.email_outlined,
+                              color: AppTheme.primaryColor,
+                            ),
+                            title: const Text('البريد الإلكتروني'),
+                            subtitle: Text(auth.userEmail),
+                          ),
+                          const Divider(height: 1),
                         ],
-                      ),
-
+                        ListTile(
+                          leading: const Icon(
+                            Icons.badge_outlined,
+                            color: AppTheme.primaryColor,
+                          ),
+                          title: const Text('الصفة'),
+                          subtitle: Text(auth.userRole),
+                        ),
+                      ],
                     ),
                   ),
-                                    const SizedBox(height: 12),
-
                 ],
               ),
             ),
@@ -248,18 +190,23 @@ class ProfileScreen extends StatelessWidget {
       ),
     );
   }
+}
 
-  // ============================================================
-  // دوال مساعدة لتقليل تكرار الكود
-  // ============================================================
+class _ActivityBox extends StatelessWidget {
+  final String label;
+  final String value;
+  final IconData icon;
+  final Color color;
 
-  // 1. صندوق الإحصاء الصغير (مثل: عدد العمليات)
-  Widget _buildActivityCard({
-    required String label,
-    required String value,
-    required IconData icon,
-    required Color color,
-  }) {
+  const _ActivityBox({
+    required this.label,
+    required this.value,
+    required this.icon,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -271,47 +218,110 @@ class ProfileScreen extends StatelessWidget {
         children: [
           Icon(icon, color: color, size: 22),
           const SizedBox(height: 6),
-          Text(
-            value,
-            style: TextStyle(
-              color: color,
-              fontWeight: FontWeight.bold,
-              fontSize: 15,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              value,
+              style: TextStyle(
+                color: color,
+                fontWeight: FontWeight.bold,
+                fontSize: 15,
+              ),
             ),
           ),
-          Text(label, style: TextStyle(color: color, fontSize: 10)),
+          const SizedBox(height: 2),
+          Text(label, style: TextStyle(color: color, fontSize: 11)),
         ],
       ),
     );
   }
+}
 
-  // 2. صف عرض معلومة نصية (مثل: الايميل وجانبه أيقونة)
-  Widget _buildInfoRow({
-    required IconData icon,
-    required String label,
-    required String value,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(label,
-                  style: const TextStyle(color: Colors.grey, fontSize: 12)),
-              Text(value,
-                  style: const TextStyle(
-                      fontWeight: FontWeight.w600, fontSize: 15)),
-            ],
-          ),
-                    const SizedBox(width: 14),
+class _EditProfileDialog extends StatefulWidget {
+  const _EditProfileDialog();
 
-          Icon(icon, color: const Color(0xFF2f8f83), size: 22),
+  @override
+  State<_EditProfileDialog> createState() => _EditProfileDialogState();
+}
 
-        ],
+class _EditProfileDialogState extends State<_EditProfileDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _nameController = TextEditingController();
+  late String _selectedRole;
+
+  static const List<String> _roles = [
+    'طالب جامعي',
+    'موظف',
+    'عمل حر',
+    'أخرى',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    final auth = context.read<AuthProvider>();
+    _nameController.text = auth.userName;
+    _selectedRole =
+        _roles.contains(auth.userRole) ? auth.userRole : _roles.first;
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('تعديل الملف الشخصي'),
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            CustomTextField(
+              label: 'الاسم',
+              controller: _nameController,
+              validator: AppValidators.validateName,
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'الصفة',
+              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+            ),
+            const SizedBox(height: 6),
+            DropdownButtonFormField<String>(
+              initialValue: _selectedRole,
+              items: _roles
+                  .map((r) => DropdownMenuItem(value: r, child: Text(r)))
+                  .toList(),
+              onChanged: (v) {
+                if (v != null) setState(() => _selectedRole = v);
+              },
+            ),
+          ],
+        ),
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('إلغاء'),
+        ),
+        FilledButton(
+          onPressed: () async {
+            if (!(_formKey.currentState?.validate() ?? false)) return;
+            await context.read<AuthProvider>().updateProfile(
+                  name: _nameController.text,
+                  role: _selectedRole,
+                );
+            if (!context.mounted) return;
+            Navigator.pop(context);
+          },
+          child: const Text('حفظ'),
+        ),
+      ],
     );
   }
 }

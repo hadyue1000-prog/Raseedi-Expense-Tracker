@@ -1,353 +1,338 @@
-// ============================================================================
-// اسم الملف: statistics_screen.dart
-// وظيفة الملف: شاشة تعرض إحصائيات التطبيق (ملخص الدخل، المصروفات، الرصيد).
-// علاقته بالمشروع: يعطي المستخدم نظرة عامة عن وضعه المالي بالأرقام.
-// أين يتم استخدامه: يُنقل إليها من زر "الإحصائيات" البرتقالي في الصفحة الرئيسية.
-// ============================================================================
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../providers/transaction_provider.dart';
-import '../providers/budget_provider.dart';
+import '../config/app_theme.dart';
+import '../core/utils/currency_formatter.dart';
 import '../models/transaction_model.dart';
+import '../providers/budget_provider.dart';
+import '../providers/category_provider.dart';
+import '../providers/theme_provider.dart';
+import '../providers/transaction_provider.dart';
+import '../widgets/empty_state_widget.dart';
+import '../widgets/month_selector_bar.dart';
+import '../widgets/spending_charts.dart';
 
-// ==========================================
-// كلاس شاشة الإحصائيات (StatisticsScreen)
-// ==========================================
-// الشاشة StatelessWidget لكن محتواها يتحدث باستخدام Consumer2.
 class StatisticsScreen extends StatelessWidget {
   const StatisticsScreen({super.key});
 
+  static const List<Color> _fallbackPalette = [
+    Color(0xFF2F8F83),
+    Color(0xFFFF9800),
+    Color(0xFF2196F3),
+    Color(0xFF9C27B0),
+    Color(0xFFE91E63),
+    Color(0xFF795548),
+    Color(0xFF607D8B),
+  ];
+
   @override
   Widget build(BuildContext context) {
-    // Consumer2: نستمع لمزود العمليات ومزود الميزانية في نفس الوقت
-    return Consumer2<TransactionProvider, BudgetProvider>(
-      builder: (context, transProvider, budgetProvider, child) {
-        // ==========================================
-        // 1. جلب البيانات وحساب الإحصائيات
-        // ==========================================
-        final transactions = transProvider.transactions;
-        final totalIncome = transProvider.getTotalIncome();
-        final totalExpense = transProvider.getTotalExpense();
-        final balance = transProvider.getBalance();
-        final biggestExpense = transProvider.getBiggestExpense();
-        final budget = budgetProvider.monthlyBudget;
+    final theme = Theme.of(context);
+    final currency = context.watch<ThemeProvider>().currency;
+    final transProvider = context.watch<TransactionProvider>();
+    final budgetProvider = context.watch<BudgetProvider>();
+    final categoryProvider = context.watch<CategoryProvider>();
 
-        // حساب عدد عمليات الدخل فقط باستخدام فلترة (where)
-        final incomeCount = transactions
-            .where((t) => t.type == TransactionType.income)
-            .length;
+    final month = transProvider.selectedMonth;
+    final monthIncome = transProvider.getMonthlyIncome(month);
+    final monthExpense = transProvider.getMonthlyExpense(month);
+    final monthNet = transProvider.getMonthlyNet(month);
+    final dailyAvg = transProvider.getMonthlyDailyAverageExpense(month);
+    final biggest = transProvider.getBiggestExpense(month);
+    final incomeCount = transProvider.getMonthlyIncomeCount(month);
+    final expenseCount = transProvider.getMonthlyExpenseCount(month);
 
-        // حساب عدد عمليات المصروفات فقط
-        final expenseCount = transactions
-            .where((t) => t.type == TransactionType.expense)
-            .length;
+    final byCategory = transProvider.getExpenseByCategory(month);
+    final slices = <ChartSlice>[];
+    int colorIndex = 0;
+    for (final entry in byCategory.entries) {
+      final cat =
+          categoryProvider.findByName(entry.key, TransactionType.expense);
+      slices.add(
+        ChartSlice(
+          label: entry.key,
+          value: entry.value,
+          color: cat?.color ??
+              _fallbackPalette[colorIndex % _fallbackPalette.length],
+        ),
+      );
+      colorIndex++;
+    }
 
-        // ==========================================
-        // 2. بناء الواجهة
-        // ==========================================
-        return Scaffold(
-          appBar: AppBar(
-            title: Container(
-              alignment: Alignment.topRight,
-              child: const Text('الإحصائيات'),
+    final last6Months = transProvider.getLastMonthsComparison(
+      count: 6,
+      anchorMonth: month,
+    );
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('الإحصائيات والتقارير'),
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            MonthSelectorBar(
+              selectedMonth: month,
+              onPrevious: transProvider.previousMonth,
+              onNext: transProvider.nextMonth,
+              onResetToCurrent: () =>
+                  transProvider.setSelectedMonth(DateTime.now()),
             ),
-            backgroundColor:
-                Theme.of(context).appBarTheme.backgroundColor ??
-                Theme.of(context).colorScheme.primary,
-            foregroundColor:
-                Theme.of(context).appBarTheme.foregroundColor ??
-                Theme.of(context).colorScheme.onPrimary,
-          ),
+            const SizedBox(height: 16),
 
-          body: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
+            // -------- مؤشرات الشهر السريعة --------
+            Row(
               children: [
-                // -------- قسم الملخص الشامل --------
-                const Text(
-                  'ملخص مالي شامل',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                Expanded(
+                  child: _KpiCard(
+                    title: 'صافي الشهر',
+                    value: CurrencyFormatter.format(monthNet, currency),
+                    icon: Icons.account_balance_wallet_outlined,
+                    color: monthNet >= 0
+                        ? AppTheme.incomeColor
+                        : AppTheme.expenseColor,
+                  ),
                 ),
-                const SizedBox(height: 16),
-
-                // بطاقات الإحصائيات الرئيسية (باستخدام الدالة المساعدة بالأسفل)
-                _buildStatCard(
-                  context: context,
-                  label: 'إجمالي الدخل',
-                  value: '${totalIncome.toStringAsFixed(2)} ريال',
-                  icon: Icons.arrow_downward,
-                  color: Colors.green,
-                ),
-                const SizedBox(height: 10),
-                _buildStatCard(
-                  context: context,
-                  label: 'إجمالي المصروفات',
-                  value: '${totalExpense.toStringAsFixed(2)} ريال',
-                  icon: Icons.arrow_upward,
-                  color: Colors.red,
-                ),
-                const SizedBox(height: 10),
-
-                // الرصيد: نلونه أحمر إذا كان بالسالب، وبنفسجي إذا كان موجباً
-                _buildStatCard(
-                  context: context,
-                  label: 'الرصيد الحالي',
-                  value: '${balance.toStringAsFixed(2)} ريال',
-                  icon: Icons.account_balance_wallet,
-                  color: balance >= 0
-                      ? Theme.of(context).colorScheme.primary
-                      : Colors.red,
-                ),
-                const SizedBox(height: 10),
-
-                // أكبر مصروف (نتحقق أولاً إذا كان هناك مصروف أصلاً)
-                _buildStatCard(
-                  context: context,
-                  label: 'أكبر مصروف',
-                  value: biggestExpense > 0
-                      ? '${biggestExpense.toStringAsFixed(2)} ريال'
-                      : 'لا يوجد', // إذا لم يسجل أي مصروف
-                  icon: Icons.trending_up,
-                  color: Colors.deepOrange,
-                ),
-                const SizedBox(height: 10),
-
-                _buildStatCard(
-                  context: context,
-                  label: 'الميزانية الشهرية',
-                  value: '${budget.toStringAsFixed(0)} ريال',
-                  icon: Icons.savings,
-                  color: Colors.teal,
-                ),
-                const SizedBox(height: 24),
-
-                // -------- قسم عداد العمليات --------
-                const Text(
-                  'تفاصيل العمليات',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 12),
-
-                // 3 صناديق بجانب بعضها لعدد العمليات
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildCountCard(
-                        label: 'عمليات الدخل',
-                        count: incomeCount,
-                        color: Colors.green,
-                        icon: Icons.add_circle,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _buildCountCard(
-                        label: 'عمليات المصروف',
-                        count: expenseCount,
-                        color: Colors.red,
-                        icon: Icons.remove_circle,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _buildCountCard(
-                        label: 'الإجمالي',
-                        count: transactions.length, // كل العمليات
-                        color: Theme.of(context).colorScheme.primary,
-                        icon: Icons.receipt,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-
-                // -------- قسم المقارنة البصرية --------
-                const Text(
-                  'مقارنة الدخل والمصروفات',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 12),
-
-                // شريط الدخل
-                _buildSimpleBar(
-                  context: context,
-                  label: 'الدخل',
-                  amount: totalIncome,
-                  // نرسل أكبر رقم بين الدخل والمصروف ليكون هو 100% في الشريط
-                  maxAmount: totalIncome > totalExpense
-                      ? totalIncome
-                      : totalExpense,
-                  color: Colors.green,
-                ),
-                const SizedBox(height: 10),
-
-                // شريط المصروفات
-                _buildSimpleBar(
-                  context: context,
-                  label: 'المصروفات',
-                  amount: totalExpense,
-                  maxAmount: totalIncome > totalExpense
-                      ? totalIncome
-                      : totalExpense,
-                  color: Colors.red,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _KpiCard(
+                    title: 'معدل الصرف اليومي',
+                    value: CurrencyFormatter.format(dailyAvg, currency),
+                    icon: Icons.today_outlined,
+                    color: AppTheme.warningColor,
+                  ),
                 ),
               ],
             ),
-          ),
-        );
-      },
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: _KpiCard(
+                    title: 'أكبر مصروف',
+                    value: biggest > 0
+                        ? CurrencyFormatter.format(biggest, currency)
+                        : 'لا يوجد',
+                    icon: Icons.trending_up,
+                    color: AppTheme.expenseColor,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _KpiCard(
+                    title: 'الميزانية الشهرية',
+                    value: budgetProvider.hasBudget
+                        ? CurrencyFormatter.format(
+                            budgetProvider.monthlyBudget,
+                            currency,
+                          )
+                        : 'غير محددة',
+                    icon: Icons.savings_outlined,
+                    color: AppTheme.primaryColor,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+
+            // -------- عداد العمليات --------
+            Row(
+              children: [
+                Expanded(
+                  child: _CountBadge(
+                    label: 'عمليات الدخل',
+                    count: incomeCount,
+                    color: AppTheme.incomeColor,
+                    icon: Icons.add_circle_outline,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _CountBadge(
+                    label: 'عمليات المصروف',
+                    count: expenseCount,
+                    color: AppTheme.expenseColor,
+                    icon: Icons.remove_circle_outline,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _CountBadge(
+                    label: 'الإجمالي',
+                    count: incomeCount + expenseCount,
+                    color: theme.colorScheme.primary,
+                    icon: Icons.receipt_outlined,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 20),
+
+            // -------- الرسم الدائري لتوزيع المصروفات --------
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'توزيع المصروفات حسب التصنيف',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    if (slices.isEmpty)
+                      const EmptyStateWidget(
+                        icon: Icons.pie_chart_outline,
+                        title: 'لا توجد مصروفات في هذا الشهر',
+                        subtitle: 'ستظهر النسب والتصنيفات تلقائياً عند إضافة مصروفات.',
+                      )
+                    else
+                      CategoryDonutChart(slices: slices, currency: currency),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // -------- مقارنة آخر 6 أشهر --------
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'مقارنة الدخل والمصروفات (آخر 6 أشهر)',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'دخل الشهر: ${CurrencyFormatter.format(monthIncome, currency)}  •  مصروفه: ${CurrencyFormatter.format(monthExpense, currency)}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    MonthlyComparisonBarChart(summaries: last6Months),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
+        ),
+      ),
     );
   }
+}
 
-  // ============================================================
-  // دوال مساعدة (Helper Widgets) لتجنب تكرار الكود
-  // ============================================================
+class _KpiCard extends StatelessWidget {
+  final String title;
+  final String value;
+  final IconData icon;
+  final Color color;
 
-  // 1. بطاقة إحصاء عريضة (أيقونة، عنوان، مبلغ)
-  Widget _buildStatCard({
-    required BuildContext context,
-    required String label,
-    required String value,
-    required IconData icon,
-    required Color color,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Theme.of(context).shadowColor.withOpacity(0.05),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                label,
-                style:
-                    Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(
-                        context,
-                      ).colorScheme.onSurface.withOpacity(0.75),
-                      fontSize: 13,
-                    ) ??
-                    const TextStyle(color: Colors.grey, fontSize: 13),
-              ),
-              Text(
+  const _KpiCard({
+    required this.title,
+    required this.value,
+    required this.icon,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 18, color: color),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
                 value,
                 style: TextStyle(
                   color: color,
-                  fontSize: 18,
+                  fontSize: 16,
                   fontWeight: FontWeight.bold,
                 ),
               ),
-            ],
-          ),
-          const SizedBox(width: 14),
-          CircleAvatar(
-            radius: 22,
-            backgroundColor: color.withValues(alpha: 0.1),
-            child: Icon(icon, color: color, size: 22),
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }
+}
 
-  // 2. صندوق عداد صغير (لعدد العمليات)
-  Widget _buildCountCard({
-    required String label,
-    required int count,
-    required Color color,
-    required IconData icon,
-  }) {
+class _CountBadge extends StatelessWidget {
+  final String label;
+  final int count;
+  final Color color;
+  final IconData icon;
+
+  const _CountBadge({
+    required this.label,
+    required this.count,
+    required this.color,
+    required this.icon,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
+        color: color.withValues(alpha: 0.09),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: color.withValues(alpha: 0.25)),
       ),
       child: Column(
         children: [
-          Icon(icon, color: color, size: 24),
-          const SizedBox(height: 6),
+          Icon(icon, color: color, size: 22),
+          const SizedBox(height: 4),
           Text(
-            '$count', // الرقم
+            '$count',
             style: TextStyle(
               color: color,
-              fontSize: 22,
+              fontSize: 20,
               fontWeight: FontWeight.bold,
             ),
           ),
           Text(
-            label, // النص الصغير تحته
-            textAlign: TextAlign.center,
-            style: TextStyle(color: color, fontSize: 10),
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: color, fontSize: 11),
           ),
         ],
       ),
-    );
-  }
-
-  // 3. شريط نسبة بصري (شريط يمتلئ حسب الرقم)
-  Widget _buildSimpleBar({
-    required BuildContext context,
-    required String label,
-    required double amount,
-    required double maxAmount,
-    required Color color,
-  }) {
-    // حساب نسبة الامتلاء للشريط (رقم بين 0.0 و 1.0)
-    final ratio = maxAmount > 0 ? (amount / maxAmount) : 0.0;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // النص أعلى الشريط
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              '${amount.toStringAsFixed(0)} ريال',
-              style: TextStyle(color: color, fontWeight: FontWeight.bold),
-            ),
-            Text(label, style: const TextStyle(fontWeight: FontWeight.w500)),
-          ],
-        ),
-        const SizedBox(height: 6),
-
-        // الشريط البصري
-        Container(
-          height: 14,
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surfaceVariant,
-            borderRadius: BorderRadius.circular(7),
-          ),
-          // الجزء الملون من الشريط الذي يتمدد حسب النسبة
-          child: FractionallySizedBox(
-            alignment: AlignmentDirectional
-                .centerStart, // يبدأ الامتلاء من جهة البدء في اللغة الحالية
-            widthFactor: ratio.toDouble(), // نسبة العرض
-            child: Container(
-              decoration: BoxDecoration(
-                color: color,
-                borderRadius: BorderRadius.circular(7),
-              ),
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

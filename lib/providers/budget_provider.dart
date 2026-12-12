@@ -1,45 +1,80 @@
-// ============================================================================
-// اسم الملف: budget_provider.dart
-// وظيفة الملف: يتحكم في قيمة الميزانية الشهرية التي يحددها المستخدم.
-// علاقته بالمشروع: يوفر الميزانية المطلوبة لحساب شريط التقدم في الصفحة الرئيسية والإحصائيات.
-// أين يتم استخدامه: في HomeScreen، BudgetScreen، AiAssistantProvider.
-// ============================================================================
-
 import 'package:flutter/material.dart';
+import '../data/repositories/app_repository.dart';
+import '../models/monthly_budget.dart';
 
-// ==========================================
-// كلاس مزود الميزانية (BudgetProvider)
-// ==========================================
-// يرث من ChangeNotifier ليتمكن من تحديث الشاشات عند تغير الميزانية.
+/// مزوّد الميزانية الشهرية (الحد الكلي + حدود فرعية لكل تصنيف) مع حماية تامة ضد القسمة على صفر.
 class BudgetProvider extends ChangeNotifier {
-  
-  // ==========================================
-  // المتغيرات الخاصة (Private Variables)
-  // ==========================================
-  
-  // الميزانية الشهرية الافتراضية للمستخدم (مثلاً 2000 ريال)
-  // تبدأ بـ "_" لتكون مخفية ولا تتغير إلا عن طريق الدالة المخصصة لذلك
-  double _monthlyBudget = 0;
+  final AppRepository _repository;
 
-  // ==========================================
-  // دوال القراءة (Getters)
-  // ==========================================
-  
-  // دالة للقراءة فقط، تُرجع قيمة الميزانية الحالية لتستخدمها الشاشات (مثل شاشة الرئيسية)
-  double get monthlyBudget => _monthlyBudget;
+  String _userId = 'guest';
+  MonthlyBudget _budget = const MonthlyBudget();
 
-  // ==========================================
-  // دوال التعديل (Setters/Actions)
-  // ==========================================
-  
-  // دالة تُستدعى عندما يقوم المستخدم بتعديل ميزانيته من شاشة "الميزانية" (BudgetScreen)
-  void updateBudget(double newBudget) {
-    // نحدث القيمة المخفية بالقيمة الجديدة
-    _monthlyBudget = newBudget;
-    
-    // ⚠️ استدعاء notifyListeners مهم جداً!
-    // يخبر جميع الشاشات (مثل HomeScreen) أن الميزانية تغيرت،
-    // فتقوم الشاشات بإعادة رسم نفسها (Rebuild) لتظهر الميزانية الجديدة وشريط التقدم الجديد.
-    notifyListeners(); 
+  BudgetProvider(this._repository);
+
+  MonthlyBudget get budget => _budget;
+  double get monthlyBudget => _budget.overallLimit;
+  bool get hasBudget => _budget.hasBudget;
+  Map<String, double> get categoryLimits =>
+      Map.unmodifiable(_budget.categoryLimits);
+
+  void loadForUser(String userId) {
+    _userId = userId;
+    _budget = _repository.loadBudget(userId);
+    notifyListeners();
+  }
+
+  void reset() {
+    _userId = 'guest';
+    _budget = const MonthlyBudget();
+    notifyListeners();
+  }
+
+  /// نسبة الاستهلاك الآمنة بين 0.0 و 1.0 (لا ترجع NaN أبداً).
+  double usageRatio(double monthlySpent) => _budget.usageRatio(monthlySpent);
+
+  /// النسبة المئوية الفعلية (مثلاً 115.0 عند التجاوز).
+  double usagePercent(double monthlySpent) =>
+      _budget.usagePercent(monthlySpent);
+
+  bool isNearLimit(double monthlySpent) {
+    if (!hasBudget) return false;
+    final ratio = monthlySpent / monthlyBudget;
+    return ratio >= 0.8 && ratio < 1.0;
+  }
+
+  bool isExceeded(double monthlySpent) {
+    if (!hasBudget) return false;
+    return monthlySpent >= monthlyBudget;
+  }
+
+  Future<void> updateBudget(double newBudget) async {
+    if (newBudget < 0 || newBudget.isNaN || newBudget.isInfinite) return;
+    _budget = _budget.copyWith(
+      overallLimit: double.parse(newBudget.toStringAsFixed(2)),
+    );
+    notifyListeners();
+    await _repository.saveBudget(_userId, _budget);
+  }
+
+  Future<void> setCategoryBudget(String categoryName, double limit) async {
+    if (limit.isNaN || limit.isInfinite) return;
+    final next = Map<String, double>.from(_budget.categoryLimits);
+    if (limit <= 0) {
+      next.remove(categoryName);
+    } else {
+      next[categoryName] = double.parse(limit.toStringAsFixed(2));
+    }
+    _budget = _budget.copyWith(categoryLimits: next);
+    notifyListeners();
+    await _repository.saveBudget(_userId, _budget);
+  }
+
+  Future<void> removeCategoryBudget(String categoryName) async {
+    if (!_budget.categoryLimits.containsKey(categoryName)) return;
+    final next = Map<String, double>.from(_budget.categoryLimits)
+      ..remove(categoryName);
+    _budget = _budget.copyWith(categoryLimits: next);
+    notifyListeners();
+    await _repository.saveBudget(_userId, _budget);
   }
 }

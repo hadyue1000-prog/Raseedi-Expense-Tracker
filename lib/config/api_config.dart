@@ -1,48 +1,72 @@
-// ============================================================================
-// اسم الملف: api_config.dart
-// وظيفة الملف: يحتوي على إعدادات الاتصال والروابط الخاصة بخدمة الذكاء الاصطناعي (Gemini API).
-// علاقته بالمشروع: يجمع جميع الإعدادات الحساسة في مكان واحد لتسهيل الوصول إليها وتعديلها.
-// أين يتم استخدامه: يُستخدم بشكل أساسي في ملف gemini_service.dart لإجراء الاتصال بالخادم.
-// ============================================================================
-//
-// ⚠️ تحذير أمني هام (مفهوم متقدم): 
-// لا تشارك مفتاح API الخاص بك (API Key) مع أي شخص! 
-// في التطبيقات الحقيقية والمرفوعة على المتاجر، يجب ألا تضع مفتاح API داخل كود 
-// التطبيق (Frontend) لأنه يمكن استخراجه بسهولة. بدلاً من ذلك، يجب وضعه في 
-// خادم خلفي (Backend) والتواصل مع الخادم الخاص بك.
-// هنا نستخدم ملف .env كحل مؤقت لحماية المفتاح أثناء التطوير.
-
-// استيراد مكتبة flutter_dotenv التي تسمح لنا بقراءة المتغيرات من ملف مخفي اسمه .env
-import 'package:flutter_dotenv/flutter_dotenv.dart';
-
-// ==========================================
-// كلاس إعدادات الـ API (ApiConfig)
-// ==========================================
-// نستخدم كلاس يحتوي على متغيرات ثابتة (static) لكي نتمكن من الوصول إليها 
-// من أي مكان في التطبيق بطلب مباشر مثل: ApiConfig.geminiBaseUrl 
-// دون الحاجة لإنشاء كائن (Object) من الكلاس.
+/// إعدادات الاتصال بخدمة الذكاء الاصطناعي (Gemini).
+///
+/// الأولوية:
+/// 1. رابط خادم وسيط (Backend Proxy) مُمرَّر عبر `--dart-define=GEMINI_PROXY_URL=...` أو من الإعدادات.
+/// 2. مفتاح Gemini مُمرَّر عبر `--dart-define=GEMINI_API_KEY=...` (للتطوير المحلي).
+/// 3. مفتاح محلي اختياري يُدخله المطور في شاشة الإعدادات (لا يُضمَّن أبداً في حزمة التطبيق).
 class ApiConfig {
-  
-  // دالة لجلب مفتاح Gemini API من ملف .env
-  // نستخدم dotenv.env لقراءة الملف. إذا لم يجد المفتاح يُعيد نصاً فارغاً ''.
-  static String get geminiApiKey => dotenv.env['GEMINI_API_KEY'] ?? '';
+  ApiConfig._();
 
-  // رابط الخادم الخاص بـ Gemini للطلبات العادية (إرسال سؤال وانتظار الجواب كاملاً)
-  // يُستخدم في: تحليل الشخصية، تحليل المصروفات، أو استخراج البيانات.
-  static const String geminiBaseUrl =
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+  static const String _envProxyUrl = String.fromEnvironment('GEMINI_PROXY_URL');
+  static const String _envApiKey = String.fromEnvironment('GEMINI_API_KEY');
 
-  // رابط الخادم الخاص بـ Gemini لطلبات البث (Streaming)
-  // البث يعني أن الخادم يرسل الجواب كقطعة صغيرة متتالية (حرفاً حرفاً أو كلمة كلمة)
-  // يُستخدم في: شاشة المحادثة (الدردشة) لكي يظهر النص للمستخدم وكأن المساعد يكتبه الآن.
-  static const String geminiStreamUrl =
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent';
+  static const String modelName = 'gemini-2.5-flash';
 
-  // دالة للتحقق مما إذا كان المستخدم قد وضع مفتاح API حقيقي في ملف .env
-  // تُرجع true إذا كان المفتاح موجوداً وليس القيمة الافتراضية.
-  // يتم استخدامها لتنبيه المستخدم إذا نسي وضع المفتاح.
-  static bool get isApiKeySet {
-    return geminiApiKey.isNotEmpty &&
-        geminiApiKey != 'PUT_YOUR_GEMINI_API_KEY_HERE';
+  static const String _defaultBaseHost =
+      'https://generativelanguage.googleapis.com/v1beta/models';
+
+  static String _runtimeProxyUrl = '';
+  static String _runtimeApiKey = '';
+
+  static void setRuntimeCredentials({String? apiKey, String? proxyUrl}) {
+    if (apiKey != null) _runtimeApiKey = apiKey.trim();
+    if (proxyUrl != null) _runtimeProxyUrl = proxyUrl.trim();
+  }
+
+  static void clearRuntimeCredentials() {
+    _runtimeApiKey = '';
+    _runtimeProxyUrl = '';
+  }
+
+  static String get proxyUrl {
+    if (_runtimeProxyUrl.isNotEmpty) return _runtimeProxyUrl;
+    return _envProxyUrl.trim();
+  }
+
+  static String get geminiApiKey {
+    if (_runtimeApiKey.isNotEmpty) return _runtimeApiKey;
+    return _envApiKey.trim();
+  }
+
+  static bool get useProxy => proxyUrl.isNotEmpty;
+
+  static bool get isApiKeySet =>
+      geminiApiKey.isNotEmpty &&
+      geminiApiKey != 'PUT_YOUR_GEMINI_API_KEY_HERE';
+
+  static bool get isConfigured => useProxy || isApiKeySet;
+
+  static Uri buildGenerateUri() {
+    if (useProxy) {
+      final base = proxyUrl.endsWith('/')
+          ? proxyUrl.substring(0, proxyUrl.length - 1)
+          : proxyUrl;
+      return Uri.parse('$base/generate');
+    }
+    return Uri.parse(
+      '$_defaultBaseHost/$modelName:generateContent?key=$geminiApiKey',
+    );
+  }
+
+  static Uri buildStreamUri() {
+    if (useProxy) {
+      final base = proxyUrl.endsWith('/')
+          ? proxyUrl.substring(0, proxyUrl.length - 1)
+          : proxyUrl;
+      return Uri.parse('$base/stream');
+    }
+    return Uri.parse(
+      '$_defaultBaseHost/$modelName:streamGenerateContent?alt=sse&key=$geminiApiKey',
+    );
   }
 }

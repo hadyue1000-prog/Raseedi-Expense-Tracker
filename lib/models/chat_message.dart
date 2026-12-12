@@ -1,81 +1,175 @@
-// ============================================================================
-// اسم الملف: chat_message.dart
-// وظيفة الملف: يحتوي على نموذج (Model) يمثل رسالة واحدة في شاشة المحادثة مع المساعد الذكي.
-// علاقته بالمشروع: يُستخدم لتنظيم بيانات الدردشة (من أرسل الرسالة؟ متى؟ هل تحتوي على عملية؟).
-// أين يتم استخدامه: يتم استخدامه في AiAssistantProvider و AiChatScreen.
-// ============================================================================
+import '../core/utils/currency_formatter.dart';
+import 'transaction_model.dart';
 
-// ==========================================
-// كلاس رسالة المحادثة (ChatMessage)
-// ==========================================
-// ما معنى "Model" هنا؟
-// Model هو كلاس يصف شكل البيانات — مثل "قالب" للرسالة.
-// كل رسالة تظهر في شاشة المحادثة هي عبارة عن كائن (Object) تم إنشاؤه من هذا القالب.
+/// عملية مالية مستخرجة من رسالة المستخدم بواسطة المساعد الذكي أو المحلل المحلي.
+class ParsedTransaction {
+  final String id;
+  final TransactionType type;
+  final double amount;
+  final String category;
+  final String title;
+  final String note;
+  final bool isSaved;
+
+  const ParsedTransaction({
+    required this.id,
+    required this.type,
+    required this.amount,
+    required this.category,
+    required this.title,
+    required this.note,
+    this.isSaved = false,
+  });
+
+  ParsedTransaction copyWith({
+    String? id,
+    TransactionType? type,
+    double? amount,
+    String? category,
+    String? title,
+    String? note,
+    bool? isSaved,
+  }) {
+    return ParsedTransaction(
+      id: id ?? this.id,
+      type: type ?? this.type,
+      amount: amount ?? this.amount,
+      category: category ?? this.category,
+      title: title ?? this.title,
+      note: note ?? this.note,
+      isSaved: isSaved ?? this.isSaved,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'type': type.name,
+      'amount': amount,
+      'category': category,
+      'title': title,
+      'note': note,
+      'isSaved': isSaved,
+    };
+  }
+
+  /// تحليل دفاعي يمنع انهيار TypeError إذا أعاد النموذج المبلغ كنص أو null.
+  static ParsedTransaction? tryFromJson(
+    dynamic raw, {
+    required String fallbackId,
+  }) {
+    if (raw is! Map) return null;
+    final map = Map<String, dynamic>.from(raw);
+
+    final rawAmount = map['amount'];
+    double? amount;
+    if (rawAmount is num) {
+      amount = rawAmount.toDouble();
+    } else if (rawAmount is String) {
+      amount = CurrencyFormatter.parseAmount(rawAmount);
+    }
+
+    if (amount == null || amount <= 0 || amount.isNaN || amount.isInfinite) {
+      return null;
+    }
+
+    final type = TransactionType.fromString(map['type']?.toString());
+    final category = (map['category']?.toString().trim().isNotEmpty ?? false)
+        ? map['category'].toString().trim()
+        : (type == TransactionType.income ? 'أخرى' : 'أخرى');
+    final note = map['note']?.toString().trim() ?? '';
+    final rawTitle = map['title']?.toString().trim() ?? '';
+    final title = rawTitle.isNotEmpty
+        ? rawTitle
+        : (note.isNotEmpty ? note : category);
+
+    return ParsedTransaction(
+      id: map['id']?.toString().isNotEmpty == true
+          ? map['id'].toString()
+          : fallbackId,
+      type: type,
+      amount: double.parse(amount.toStringAsFixed(2)),
+      category: category,
+      title: title,
+      note: note,
+      isSaved: map['isSaved'] == true,
+    );
+  }
+}
+
+/// نموذج رسالة واحدة في المحادثة مع المساعد المالي.
 class ChatMessage {
-  
-  // نص الرسالة الفعلي (ما كتبه المستخدم أو المساعد الذكي)
-  // نوعه String
-  final String text;                             
+  final String id;
+  final String text;
+  final bool isUser;
+  final List<ParsedTransaction> parsedTransactions;
+  final DateTime timestamp;
+  final bool hasFailed;
+  final bool isOfflineFallback;
 
-  // هل هذه الرسالة مرسلة من المستخدم أم من المساعد؟
-  // نوعه bool (منطقي: true أو false)
-  // true = رسالة المستخدم (تظهر على اليمين بلون مختلف)
-  // false = رسالة المساعد (تظهر على اليسار)
-  final bool isUser;                             
-
-  // بيانات العملية المالية المستخرجة من النص (إن وُجدت)
-  // نوعه Map<String, dynamic> (قاموس يحتوي على مفاتيح نصوص وقيم متغيرة)
-  // علامة الاستفهام (?) تعني أن هذه القيمة قد تكون null (فارغة) لأن ليست كل رسالة تحتوي على عملية مالية.
-  final Map<String, dynamic>? parsedTransaction; 
-
-  // وقت وتاريخ إرسال الرسالة
-  // يُستخدم لترتيب الرسائل، ويُستخدم أيضاً كمعرّف فريد (Unique ID) للبحث عن هذه الرسالة لاحقاً
-  final DateTime timestamp;                      
-
-  // هل فشل إرسال هذه الرسالة إلى الـ API؟
-  // يُستخدم لإظهار رسالة خطأ وزر "إعادة المحاولة" في واجهة المستخدم
-  final bool hasFailed;                          
-
-  // هل تم حفظ العملية المالية المرفقة بهذه الرسالة بالفعل في قاعدة البيانات؟
-  // يُستخدم لتغيير شكل زر "حفظ" إلى "تم الحفظ" لمنع التكرار
-  final bool isSaved;                            
-
-  // ==========================================
-  // البنّاء (Constructor)
-  // ==========================================
   ChatMessage({
+    required this.id,
     required this.text,
     required this.isUser,
-    this.parsedTransaction,
-    DateTime? timestamp, // يمكن تمرير وقت محدد، وإلا سيأخذ الوقت الحالي
-    this.hasFailed = false, // افتراضياً: الرسالة لم تفشل
-    this.isSaved = false,   // افتراضياً: العملية المرفقة لم تُحفظ بعد
-  }) : timestamp = timestamp ?? DateTime.now(); // تعيين الوقت الحالي إذا لم يتم تمريره
+    this.parsedTransactions = const [],
+    DateTime? timestamp,
+    this.hasFailed = false,
+    this.isOfflineFallback = false,
+  }) : timestamp = timestamp ?? DateTime.now();
 
-  // ==========================================
-  // دالة النسخ مع التعديل (copyWith)
-  // ==========================================
-  // في لغة Dart، المتغيرات المعرفة كـ final لا يمكن تغيير قيمتها بعد إنشائها.
-  // فكيف نُعدّل نص الرسالة أثناء تدفق البيانات (Streaming) من الـ API؟
-  // الحل هو دالة copyWith: وهي دالة تُنشئ "نسخة جديدة" من الرسالة مع تغيير الحقول المطلوبة فقط، 
-  // مع الاحتفاظ بباقي الحقول كما هي.
-  // مثال: 
-  // رسالة جديدة = الرسالة القديمة.copyWith(text: "النص الجديد");
   ChatMessage copyWith({
     String? text,
     bool? hasFailed,
-    bool? isSaved,
-    Map<String, dynamic>? parsedTransaction,
+    bool? isOfflineFallback,
+    List<ParsedTransaction>? parsedTransactions,
   }) {
     return ChatMessage(
-      // إذا تم تمرير نص جديد استخدمه، وإلا استخدم النص القديم (this.text)
+      id: id,
       text: text ?? this.text,
-      // isUser لا يتغير أبداً
       isUser: isUser,
-      parsedTransaction: parsedTransaction ?? this.parsedTransaction,
+      parsedTransactions: parsedTransactions ?? this.parsedTransactions,
       timestamp: timestamp,
       hasFailed: hasFailed ?? this.hasFailed,
-      isSaved: isSaved ?? this.isSaved,
+      isOfflineFallback: isOfflineFallback ?? this.isOfflineFallback,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'text': text,
+      'isUser': isUser,
+      'parsedTransactions':
+          parsedTransactions.map((t) => t.toJson()).toList(),
+      'timestamp': timestamp.toIso8601String(),
+      'hasFailed': hasFailed,
+      'isOfflineFallback': isOfflineFallback,
+    };
+  }
+
+  factory ChatMessage.fromJson(Map<String, dynamic> json) {
+    final rawList = json['parsedTransactions'];
+    final parsed = <ParsedTransaction>[];
+    if (rawList is List) {
+      for (int i = 0; i < rawList.length; i++) {
+        final item = ParsedTransaction.tryFromJson(
+          rawList[i],
+          fallbackId: '${json['id']}_$i',
+        );
+        if (item != null) parsed.add(item);
+      }
+    }
+
+    return ChatMessage(
+      id: json['id']?.toString() ?? '',
+      text: json['text']?.toString() ?? '',
+      isUser: json['isUser'] == true,
+      parsedTransactions: parsed,
+      timestamp:
+          DateTime.tryParse(json['timestamp']?.toString() ?? '') ??
+          DateTime.now(),
+      hasFailed: json['hasFailed'] == true,
+      isOfflineFallback: json['isOfflineFallback'] == true,
     );
   }
 }

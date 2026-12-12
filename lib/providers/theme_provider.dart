@@ -1,46 +1,88 @@
-// ============================================================================
-// اسم الملف: theme_provider.dart
-// وظيفة الملف: يتحكم في مظهر التطبيق (الوضع الليلي والنهاري).
-// علاقته بالمشروع: يوفر حالة الثيم لملف main.dart لكي يُطبق الألوان المناسبة.
-// أين يتم استخدامه: في main.dart، وفي SettingsScreen للتبديل بين الأوضاع.
-// ============================================================================
-
 import 'package:flutter/material.dart';
+import '../config/api_config.dart';
+import '../core/utils/currency_formatter.dart';
+import '../data/repositories/app_repository.dart';
 
-// ==========================================
-// كلاس مزود مظهر التطبيق (ThemeProvider)
-// ==========================================
-// يرث من ChangeNotifier ليتمكن من تحديث كامل التطبيق عند تغير الثيم.
+/// مزوّد الإعدادات العامة للتطبيق (الثيم، العملة، حالة الترحيب، إعدادات الذكاء الاصطناعي).
 class ThemeProvider extends ChangeNotifier {
-  
-  // ==========================================
-  // المتغيرات الخاصة (Private Variables)
-  // ==========================================
-  
-  // متغير منطقي (bool) يخزن حالة الثيم: 
-  // false = وضع نهاري (Light Mode) وهو الافتراضي
-  // true = وضع ليلي (Dark Mode)
-  bool _isDarkMode = false;
+  final AppRepository _repository;
 
-  // ==========================================
-  // دوال القراءة (Getters)
-  // ==========================================
-  
-  // دالة للقراءة فقط تُرجع حالة الثيم الحالية لتستخدمها الشاشات
-  bool get isDarkMode => _isDarkMode;
+  ThemeMode _themeMode = ThemeMode.system;
+  AppCurrency _currency = AppCurrency.yer;
+  bool _onboardingSeen = false;
 
-  // ==========================================
-  // دوال التعديل (Setters/Actions)
-  // ==========================================
-  
-  // دالة تُستدعى عند ضغط زر "الوضع الليلي" في شاشة الإعدادات
-  void toggleTheme() {
-    // علامة التعجب (!) هنا تعني "النفي" (NOT)
-    // إذا كان الثيم نهاري (false) سيصبح ليلي (true)، والعكس صحيح
-    _isDarkMode = !_isDarkMode;
-    
-    // ⚠️ استدعاء notifyListeners هنا سيجعل ملف main.dart يُعيد بناء 
-    // تطبيق MaterialApp بالكامل لاختيار الألوان المناسبة للوضع الجديد.
-    notifyListeners(); 
+  ThemeProvider(this._repository) {
+    _load();
+  }
+
+  ThemeMode get themeMode => _themeMode;
+  AppCurrency get currency => _currency;
+  bool get onboardingSeen => _onboardingSeen;
+
+  bool get isDarkMode => _themeMode == ThemeMode.dark;
+
+  String get runtimeApiKey => _repository.getRuntimeApiKey();
+  String get runtimeProxyUrl => _repository.getRuntimeProxyUrl();
+
+  void _load() {
+    _onboardingSeen = _repository.getOnboardingSeen();
+    _currency = AppCurrency.fromCode(_repository.getCurrencyCode());
+
+    final modeName = _repository.getThemeModeName();
+    _themeMode = switch (modeName) {
+      'dark' => ThemeMode.dark,
+      'light' => ThemeMode.light,
+      _ => ThemeMode.system,
+    };
+
+    ApiConfig.setRuntimeCredentials(
+      apiKey: _repository.getRuntimeApiKey(),
+      proxyUrl: _repository.getRuntimeProxyUrl(),
+    );
+  }
+
+  void reload() {
+    _load();
+    notifyListeners();
+  }
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    if (_themeMode == mode) return;
+    _themeMode = mode;
+    final name = switch (mode) {
+      ThemeMode.dark => 'dark',
+      ThemeMode.light => 'light',
+      ThemeMode.system => 'system',
+    };
+    notifyListeners();
+    await _repository.setThemeModeName(name);
+  }
+
+  Future<void> toggleTheme() async {
+    await setThemeMode(isDarkMode ? ThemeMode.light : ThemeMode.dark);
+  }
+
+  Future<void> setCurrency(AppCurrency currency) async {
+    if (_currency == currency) return;
+    _currency = currency;
+    notifyListeners();
+    await _repository.setCurrencyCode(currency.code);
+  }
+
+  Future<void> markOnboardingSeen() async {
+    if (_onboardingSeen) return;
+    _onboardingSeen = true;
+    notifyListeners();
+    await _repository.setOnboardingSeen(true);
+  }
+
+  Future<void> saveAiSettings({
+    required String apiKey,
+    required String proxyUrl,
+  }) async {
+    await _repository.setRuntimeApiKey(apiKey);
+    await _repository.setRuntimeProxyUrl(proxyUrl);
+    ApiConfig.setRuntimeCredentials(apiKey: apiKey, proxyUrl: proxyUrl);
+    notifyListeners();
   }
 }

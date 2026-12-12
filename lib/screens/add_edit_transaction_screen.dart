@@ -1,0 +1,352 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:uuid/uuid.dart';
+import '../config/app_theme.dart';
+import '../core/utils/currency_formatter.dart';
+import '../core/utils/date_formatter.dart';
+import '../core/utils/validators.dart';
+import '../models/transaction_model.dart';
+import '../providers/category_provider.dart';
+import '../providers/theme_provider.dart';
+import '../providers/transaction_provider.dart';
+import '../widgets/custom_button.dart';
+import '../widgets/custom_text_field.dart';
+
+/// شاشة موحّدة لإضافة أو تعديل عملية (دخل أو مصروف) مع اختيار التاريخ والتصنيف والعنوان.
+class AddEditTransactionScreen extends StatefulWidget {
+  final TransactionType initialType;
+  final TransactionModel? existingTransaction;
+  final String? prefilledTitle;
+  final double? prefilledAmount;
+  final String? prefilledCategory;
+  final String? prefilledNote;
+
+  const AddEditTransactionScreen({
+    super.key,
+    this.initialType = TransactionType.expense,
+    this.existingTransaction,
+    this.prefilledTitle,
+    this.prefilledAmount,
+    this.prefilledCategory,
+    this.prefilledNote,
+  });
+
+  bool get isEditing => existingTransaction != null;
+
+  @override
+  State<AddEditTransactionScreen> createState() =>
+      _AddEditTransactionScreenState();
+}
+
+class _AddEditTransactionScreenState extends State<AddEditTransactionScreen> {
+  static const _uuid = Uuid();
+
+  final _formKey = GlobalKey<FormState>();
+  final _titleController = TextEditingController();
+  final _amountController = TextEditingController();
+  final _noteController = TextEditingController();
+
+  late TransactionType _type;
+  late DateTime _selectedDate;
+  String? _selectedCategory;
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = widget.existingTransaction;
+    if (existing != null) {
+      _type = existing.type;
+      _selectedDate = existing.date;
+      _selectedCategory = existing.category;
+      _titleController.text = existing.title;
+      _amountController.text = CurrencyFormatter.formatNumber(existing.amount)
+          .replaceAll(',', '');
+      _noteController.text = existing.note;
+    } else {
+      _type = widget.initialType;
+      _selectedDate = DateTime.now();
+      _selectedCategory = widget.prefilledCategory;
+      if (widget.prefilledTitle != null) {
+        _titleController.text = widget.prefilledTitle!;
+      }
+      if (widget.prefilledAmount != null && widget.prefilledAmount! > 0) {
+        _amountController.text =
+            CurrencyFormatter.formatNumber(widget.prefilledAmount!)
+                .replaceAll(',', '');
+      }
+      if (widget.prefilledNote != null) {
+        _noteController.text = widget.prefilledNote!;
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _amountController.dispose();
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _selectedDate = DateTime(
+        picked.year,
+        picked.month,
+        picked.day,
+        _selectedDate.hour,
+        _selectedDate.minute,
+      );
+    });
+  }
+
+  Future<void> _pickTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_selectedDate),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _selectedDate = DateTime(
+        _selectedDate.year,
+        _selectedDate.month,
+        _selectedDate.day,
+        picked.hour,
+        picked.minute,
+      );
+    });
+  }
+
+  Future<void> _save(String effectiveCategory) async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    final amount = CurrencyFormatter.parseAmount(_amountController.text);
+    if (amount == null || amount <= 0) return;
+
+    final rawTitle = _titleController.text.trim();
+    final title = rawTitle.isNotEmpty ? rawTitle : effectiveCategory;
+
+    final tx = TransactionModel(
+      id: widget.existingTransaction?.id ?? _uuid.v4(),
+      title: title,
+      amount: amount,
+      category: effectiveCategory,
+      note: _noteController.text.trim(),
+      type: _type,
+      date: _selectedDate,
+    );
+
+    final transProvider = context.read<TransactionProvider>();
+    if (widget.isEditing) {
+      await transProvider.updateTransaction(tx);
+    } else {
+      await transProvider.addTransaction(tx);
+    }
+    transProvider.setSelectedMonth(tx.date);
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: AppTheme.incomeColor,
+        content: Text(
+          widget.isEditing
+              ? 'تم تحديث العملية بنجاح'
+              : (_type == TransactionType.income
+                  ? 'تم حفظ الدخل بنجاح'
+                  : 'تم حفظ المصروف بنجاح'),
+        ),
+      ),
+    );
+    if (Navigator.canPop(context)) {
+      Navigator.pop(context, true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final currency = context.watch<ThemeProvider>().currency;
+    final categoryProvider = context.watch<CategoryProvider>();
+    final categories = categoryProvider.categoriesForType(_type);
+
+    // حساب التصنيف الفعلي بدون تعديل state داخل build
+    final categoryNames = categories.map((c) => c.name).toSet().toList();
+    final String effectiveCategory;
+    if (_selectedCategory != null && categoryNames.contains(_selectedCategory)) {
+      effectiveCategory = _selectedCategory!;
+    } else if (_selectedCategory != null && categoryNames.contains('أخرى')) {
+      effectiveCategory = 'أخرى';
+    } else {
+      effectiveCategory =
+          categoryNames.isNotEmpty ? categoryNames.first : 'أخرى';
+    }
+
+    final isIncome = _type == TransactionType.income;
+    final accentColor =
+        isIncome ? AppTheme.incomeColor : AppTheme.expenseColor;
+
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: accentColor,
+        title: Text(
+          widget.isEditing
+              ? 'تعديل العملية'
+              : (isIncome ? 'إضافة دخل' : 'إضافة مصروف'),
+        ),
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // -------- تبديل النوع (مصروف / دخل) --------
+              SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<TransactionType>(
+                  segments: const [
+                    ButtonSegment(
+                      value: TransactionType.expense,
+                      label: Text('مصروف'),
+                      icon: Icon(Icons.arrow_upward_rounded),
+                    ),
+                    ButtonSegment(
+                      value: TransactionType.income,
+                      label: Text('دخل'),
+                      icon: Icon(Icons.arrow_downward_rounded),
+                    ),
+                  ],
+                  selected: {_type},
+                  onSelectionChanged: (selection) {
+                    setState(() {
+                      _type = selection.first;
+                      _selectedCategory = null;
+                    });
+                  },
+                ),
+              ),
+              const SizedBox(height: 20),
+
+              // -------- المبلغ --------
+              CustomTextField(
+                label: 'المبلغ (${currency.fullName})',
+                controller: _amountController,
+                hint: '0',
+                prefixIcon: Icons.payments_outlined,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                textInputAction: TextInputAction.next,
+                validator: AppValidators.validateAmount,
+              ),
+              const SizedBox(height: 16),
+
+              // -------- عنوان العملية --------
+              CustomTextField(
+                label: 'عنوان العملية (اختياري)',
+                controller: _titleController,
+                hint: isIncome
+                    ? 'مثال: مصروف شهر ديسمبر'
+                    : 'مثال: غداء مع الزملاء',
+                prefixIcon: Icons.title,
+                textInputAction: TextInputAction.next,
+              ),
+              const SizedBox(height: 16),
+
+              // -------- التصنيف --------
+              Text(
+                isIncome ? 'مصدر الدخل' : 'التصنيف',
+                style: Theme.of(context)
+                    .textTheme
+                    .bodyMedium
+                    ?.copyWith(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: categories.map((cat) {
+                  final selected = cat.name == effectiveCategory;
+                  return ChoiceChip(
+                    selected: selected,
+                    avatar: Icon(
+                      cat.icon,
+                      size: 18,
+                      color: selected ? Colors.white : cat.color,
+                    ),
+                    label: Text(cat.name),
+                    selectedColor: cat.color,
+                    labelStyle: TextStyle(
+                      color: selected ? Colors.white : null,
+                      fontWeight:
+                          selected ? FontWeight.bold : FontWeight.normal,
+                    ),
+                    onSelected: (_) {
+                      setState(() => _selectedCategory = cat.name);
+                    },
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 20),
+
+              // -------- التاريخ والوقت --------
+              Text(
+                'التاريخ والوقت',
+                style: Theme.of(context)
+                    .textTheme
+                    .bodyMedium
+                    ?.copyWith(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _pickDate,
+                      icon: const Icon(Icons.calendar_today_outlined, size: 18),
+                      label: Text(DateFormatter.formatShortDate(_selectedDate)),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  OutlinedButton.icon(
+                    onPressed: _pickTime,
+                    icon: const Icon(Icons.access_time, size: 18),
+                    label: Text(
+                      '${_selectedDate.hour.toString().padLeft(2, '0')}:${_selectedDate.minute.toString().padLeft(2, '0')}',
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+
+              // -------- ملاحظة --------
+              CustomTextField(
+                label: 'ملاحظة (اختياري)',
+                controller: _noteController,
+                hint: 'أي تفاصيل إضافية...',
+                prefixIcon: Icons.notes_outlined,
+                maxLines: 2,
+              ),
+              const SizedBox(height: 28),
+
+              CustomButton(
+                text: widget.isEditing
+                    ? 'حفظ التعديلات'
+                    : (isIncome ? 'حفظ الدخل' : 'حفظ المصروف'),
+                icon: Icons.check_circle_outline,
+                color: accentColor,
+                onPressed: () => _save(effectiveCategory),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

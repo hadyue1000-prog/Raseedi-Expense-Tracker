@@ -1,141 +1,318 @@
-// ============================================================================
-// اسم الملف: transaction_provider.dart
-// وظيفة الملف: المخزن الرئيسي لجميع العمليات المالية (الدخل والمصروفات).
-// علاقته بالمشروع: هو قلب التطبيق المالي، حيث يتم إضافة وحذف وحساب العمليات من هنا.
-// أين يتم استخدامه: تقريباً في كل شاشات التطبيق (الرئيسية، العمليات، الإحصائيات، إضافة مصروف...).
-// ============================================================================
-
 import 'package:flutter/material.dart';
+import '../core/utils/date_formatter.dart';
+import '../data/repositories/app_repository.dart';
 import '../models/transaction_model.dart';
 
-// ==========================================
-// كلاس مزود العمليات المالية (TransactionProvider)
-// ==========================================
-// يرث من ChangeNotifier لتحديث الواجهة فور إضافة أو حذف أي عملية.
+class MonthlySummary {
+  final DateTime month;
+  final double income;
+  final double expense;
+
+  const MonthlySummary({
+    required this.month,
+    required this.income,
+    required this.expense,
+  });
+}
+
+/// مزوّد العمليات المالية مع الحفظ الدائم والتصفية الشهرية والتحليلات.
 class TransactionProvider extends ChangeNotifier {
-  
-  // ==========================================
-  // المتغيرات الخاصة (Private Variables)
-  // ==========================================
-  
-  // قائمة (List) تحتوي على جميع العمليات المالية التي تم إنشاؤها من كلاس TransactionModel
-  // ⚠️ ملاحظة: هذه البيانات محفوظة "مؤقتاً في الذاكرة" حالياً.
-  // إذا تم إغلاق التطبيق ستضيع البيانات. في التطبيقات الحقيقية يجب ربطها بقاعدة بيانات أو تخزين محلي.
-  final List<TransactionModel> _transactions = [
-    // أضفنا 3 عمليات افتراضية تظهر للمستخدم أول مرة يفتح فيها التطبيق ليجربه
-    
-    
-    
-  ];
+  final AppRepository _repository;
 
-  // ==========================================
-  // دوال القراءة (Getters)
-  // ==========================================
-  
-  // تُرجع قائمة العمليات كاملة لاستخدامها في الشاشات
-  List<TransactionModel> get transactions => _transactions;
+  String _userId = 'guest';
+  List<TransactionModel> _transactions = [];
 
-  // ==========================================
-  // نظام البحث (Search)
-  // ==========================================
-  
-  // نخزن فيه الكلمة التي يبحث عنها المستخدم في شريط البحث
+  DateTime _selectedMonth = DateTime(DateTime.now().year, DateTime.now().month);
   String _searchQuery = '';
+  TransactionType? _typeFilter;
+  String? _categoryFilter;
+  bool _filterBySelectedMonth = true;
 
-  // دالة تُستدعى كلما كتب المستخدم حرفاً في شريط البحث
+  TransactionProvider(this._repository);
+
+  // ==================== Getters ====================
+
+  List<TransactionModel> get transactions => List.unmodifiable(_transactions);
+  DateTime get selectedMonth => _selectedMonth;
+  String get searchQuery => _searchQuery;
+  TransactionType? get typeFilter => _typeFilter;
+  String? get categoryFilter => _categoryFilter;
+  bool get filterBySelectedMonth => _filterBySelectedMonth;
+
+  // ==================== إدارة الجلسة ====================
+
+  void loadForUser(String userId) {
+    _userId = userId;
+    _transactions = _repository.loadTransactions(userId)
+      ..sort((a, b) => b.date.compareTo(a.date));
+    _resetFiltersOnly();
+    notifyListeners();
+  }
+
+  void reset() {
+    _userId = 'guest';
+    _transactions = [];
+    _resetFiltersOnly();
+    notifyListeners();
+  }
+
+  void _resetFiltersOnly() {
+    _searchQuery = '';
+    _typeFilter = null;
+    _categoryFilter = null;
+    _filterBySelectedMonth = true;
+    _selectedMonth = DateTime(DateTime.now().year, DateTime.now().month);
+  }
+
+  // ==================== الفلاتر والشهر ====================
+
+  void setSelectedMonth(DateTime month) {
+    _selectedMonth = DateTime(month.year, month.month);
+    notifyListeners();
+  }
+
+  void previousMonth() {
+    _selectedMonth = DateTime(_selectedMonth.year, _selectedMonth.month - 1);
+    notifyListeners();
+  }
+
+  void nextMonth() {
+    _selectedMonth = DateTime(_selectedMonth.year, _selectedMonth.month + 1);
+    notifyListeners();
+  }
+
   void setSearchQuery(String query) {
+    if (_searchQuery == query) return;
     _searchQuery = query;
-    notifyListeners(); // نُحدث الواجهة لتظهر نتائج البحث فوراً
+    notifyListeners();
   }
 
-  // هذه دالة ذكية تُرجع "العمليات المفلترة" بناءً على كلمة البحث
-  // تُستخدم في شاشة العمليات (TransactionsScreen) لعرض النتائج
+  void setTypeFilter(TransactionType? type) {
+    if (_typeFilter == type) return;
+    _typeFilter = type;
+    notifyListeners();
+  }
+
+  void setCategoryFilter(String? category) {
+    if (_categoryFilter == category) return;
+    _categoryFilter = category;
+    notifyListeners();
+  }
+
+  void setFilterBySelectedMonth(bool enabled) {
+    if (_filterBySelectedMonth == enabled) return;
+    _filterBySelectedMonth = enabled;
+    notifyListeners();
+  }
+
+  void clearFilters() {
+    _searchQuery = '';
+    _typeFilter = null;
+    _categoryFilter = null;
+    notifyListeners();
+  }
+
+  /// العمليات المفلترة (حسب الشهر/النوع/التصنيف/البحث في العنوان والتصنيف والملاحظة).
   List<TransactionModel> get filteredTransactions {
-    // إذا كان شريط البحث فارغاً، نعيد القائمة كاملة
-    if (_searchQuery.isEmpty) return _transactions;
-    
-    // عملية الفلترة (where): تبحث داخل كل عنصر في القائمة
+    final query = _searchQuery.trim().toLowerCase();
     return _transactions.where((t) {
-      // نحول كل النصوص للحروف الصغيرة (toLowerCase) لتجاهل حالة الأحرف في الإنجليزي
-      final query = _searchQuery.toLowerCase();
-      // نعيد true (ليظهر العنصر) إذا كان العنوان أو التصنيف يحتوي على كلمة البحث
-      return t.title.toLowerCase().contains(query) ||
-          t.category.toLowerCase().contains(query);
-    }).toList(); // نحول النتيجة النهائية إلى قائمة List
-  }
-
-  // ==========================================
-  // دوال إضافة وحذف العمليات
-  // ==========================================
-  
-  // دالة إضافة عملية جديدة
-  // تُستدعى من شاشة "إضافة دخل" أو "إضافة مصروف" أو "المساعد الذكي"
-  void addTransaction(TransactionModel transaction) {
-    _transactions.add(transaction); // نضيف العملية للقائمة
-    notifyListeners(); // نخبر الشاشات بتحديث الرصيد والقوائم
-  }
-
-  // دالة حذف عملية
-  // تُستدعى عند السحب للحذف أو من زر الحذف
-  void deleteTransaction(String id) {
-    // نبحث عن العملية التي تحمل نفس المعرف (id) ونحذفها
-    _transactions.removeWhere((transaction) => transaction.id == id);
-    notifyListeners(); // نحدث الشاشات ليعاد حساب الرصيد
-  }
-
-  // ==========================================
-  // دوال الحسابات الرياضية والإحصائيات
-  // ==========================================
-  
-  // دالة تحسب مجموع كل عمليات الدخل
-  double getTotalIncome() {
-    double total = 0;
-    // نمر (حلقة تكرارية loop) على كل العمليات
-    for (var transaction in _transactions) {
-      // نتحقق إذا كان نوع العملية دخل (income)
-      if (transaction.type == TransactionType.income) {
-        total += transaction.amount; // نجمع المبلغ للرقم الكلي
+      if (_filterBySelectedMonth &&
+          !DateFormatter.isSameMonth(t.date, _selectedMonth)) {
+        return false;
       }
-    }
-    return total;
-  }
-
-  // دالة تحسب مجموع كل المصروفات
-  double getTotalExpense() {
-    double total = 0;
-    for (var transaction in _transactions) {
-      if (transaction.type == TransactionType.expense) {
-        total += transaction.amount;
+      if (_typeFilter != null && t.type != _typeFilter) {
+        return false;
       }
-    }
-    return total;
+      if (_categoryFilter != null &&
+          _categoryFilter!.isNotEmpty &&
+          t.category != _categoryFilter) {
+        return false;
+      }
+      if (query.isNotEmpty) {
+        final matchesTitle = t.title.toLowerCase().contains(query);
+        final matchesCategory = t.category.toLowerCase().contains(query);
+        final matchesNote = t.note.toLowerCase().contains(query);
+        if (!matchesTitle && !matchesCategory && !matchesNote) {
+          return false;
+        }
+      }
+      return true;
+    }).toList();
   }
 
-  // دالة تحسب الرصيد المتبقي (إجمالي الدخل ناقص إجمالي المصروفات)
-  double getBalance() {
-    return getTotalIncome() - getTotalExpense();
-  }
-
-  // دالة تجد أكبر مصروف قام به المستخدم
-  // تُستخدم لعرض "أكبر مصروف" في الصفحة الرئيسية
-  double getBiggestExpense() {
-    // 1. نصنع قائمة مصغرة تحتوي على المصروفات فقط
-    final expenses = _transactions
-        .where((t) => t.type == TransactionType.expense)
+  List<TransactionModel> getTransactionsForMonth(DateTime month) {
+    return _transactions
+        .where((t) => DateFormatter.isSameMonth(t.date, month))
         .toList();
+  }
 
-    // 2. إذا لم يقم بأي مصروف، نرجع 0
-    if (expenses.isEmpty) return 0;
+  // ==================== CRUD ====================
 
-    // 3. نفترض مبدئياً أن أول مصروف هو الأكبر
-    double biggest = expenses[0].amount;
-    
-    // 4. نقارن باقي المصروفات بهذا الرقم
-    for (var expense in expenses) {
-      if (expense.amount > biggest) {
-        biggest = expense.amount; // إذا وجدنا أكبر، نبدله
+  Future<void> addTransaction(TransactionModel transaction) async {
+    _transactions = [..._transactions, transaction]
+      ..sort((a, b) => b.date.compareTo(a.date));
+    notifyListeners();
+    await _repository.saveTransactions(_userId, _transactions);
+  }
+
+  Future<void> updateTransaction(TransactionModel updated) async {
+    final index = _transactions.indexWhere((t) => t.id == updated.id);
+    if (index == -1) return;
+    final next = [..._transactions];
+    next[index] = updated;
+    next.sort((a, b) => b.date.compareTo(a.date));
+    _transactions = next;
+    notifyListeners();
+    await _repository.saveTransactions(_userId, _transactions);
+  }
+
+  /// يحذف العملية ويعيدها لإتاحة زر "تراجع" (Undo).
+  /// يستدعي notifyListeners() بشكل فوري لتجنّب خطأ Dismissible في Flutter.
+  Future<TransactionModel?> deleteTransaction(String id) async {
+    final index = _transactions.indexWhere((t) => t.id == id);
+    if (index == -1) return null;
+    final removed = _transactions[index];
+    _transactions = [..._transactions]..removeAt(index);
+    notifyListeners();
+    await _repository.saveTransactions(_userId, _transactions);
+    return removed;
+  }
+
+  Future<void> restoreTransaction(TransactionModel transaction) async {
+    if (_transactions.any((t) => t.id == transaction.id)) return;
+    await addTransaction(transaction);
+  }
+
+  Future<void> reassignCategory(String oldName, String newName) async {
+    bool changed = false;
+    final updated = _transactions.map((t) {
+      if (t.category == oldName) {
+        changed = true;
+        return t.copyWith(category: newName);
+      }
+      return t;
+    }).toList();
+
+    if (changed) {
+      _transactions = updated;
+      notifyListeners();
+      await _repository.saveTransactions(_userId, _transactions);
+    }
+  }
+
+  // ==================== الحسابات والإحصائيات ====================
+
+  double getTotalIncome() => _sumByType(_transactions, TransactionType.income);
+
+  double getTotalExpense() =>
+      _sumByType(_transactions, TransactionType.expense);
+
+  /// الرصيد الإجمالي التراكمي للحساب.
+  double getBalance() => _round(getTotalIncome() - getTotalExpense());
+
+  double getMonthlyIncome([DateTime? month]) {
+    final target = month ?? _selectedMonth;
+    return _sumByType(getTransactionsForMonth(target), TransactionType.income);
+  }
+
+  double getMonthlyExpense([DateTime? month]) {
+    final target = month ?? _selectedMonth;
+    return _sumByType(getTransactionsForMonth(target), TransactionType.expense);
+  }
+
+  double getMonthlyNet([DateTime? month]) {
+    final target = month ?? _selectedMonth;
+    return _round(getMonthlyIncome(target) - getMonthlyExpense(target));
+  }
+
+  int getMonthlyIncomeCount([DateTime? month]) {
+    final target = month ?? _selectedMonth;
+    return getTransactionsForMonth(target)
+        .where((t) => t.type == TransactionType.income)
+        .length;
+  }
+
+  int getMonthlyExpenseCount([DateTime? month]) {
+    final target = month ?? _selectedMonth;
+    return getTransactionsForMonth(target)
+        .where((t) => t.type == TransactionType.expense)
+        .length;
+  }
+
+  double getBiggestExpense([DateTime? month]) {
+    final list = month != null ? getTransactionsForMonth(month) : _transactions;
+    double biggest = 0;
+    for (final t in list) {
+      if (t.type == TransactionType.expense && t.amount > biggest) {
+        biggest = t.amount;
       }
     }
     return biggest;
   }
+
+  /// معدل الصرف اليومي خلال الشهر المحدد.
+  double getMonthlyDailyAverageExpense([DateTime? month]) {
+    final target = month ?? _selectedMonth;
+    final total = getMonthlyExpense(target);
+    if (total <= 0) return 0;
+
+    final now = DateTime.now();
+    final int daysElapsed;
+    if (DateFormatter.isSameMonth(target, now)) {
+      daysElapsed = now.day;
+    } else {
+      daysElapsed = DateTime(target.year, target.month + 1, 0).day;
+    }
+    return _round(total / (daysElapsed > 0 ? daysElapsed : 1));
+  }
+
+  /// توزيع المصروفات حسب التصنيف (مرتبة تنازلياً من الأعلى للأقل).
+  Map<String, double> getExpenseByCategory([DateTime? month]) =>
+      _totalsByCategory(TransactionType.expense, month);
+
+  /// توزيع الدخل حسب التصنيف (مرتبة تنازلياً من الأعلى للأقل).
+  Map<String, double> getIncomeByCategory([DateTime? month]) =>
+      _totalsByCategory(TransactionType.income, month);
+
+  Map<String, double> _totalsByCategory(TransactionType type, DateTime? month) {
+    final target = month ?? _selectedMonth;
+    final list = getTransactionsForMonth(target).where((t) => t.type == type);
+    final totals = <String, double>{};
+    for (final t in list) {
+      totals[t.category] = _round((totals[t.category] ?? 0) + t.amount);
+    }
+    final sortedEntries = totals.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    return Map<String, double>.fromEntries(sortedEntries);
+  }
+
+  /// مقارنة آخر N أشهر (من الأقدم للأحدث للعرض في الرسم البياني).
+  List<MonthlySummary> getLastMonthsComparison({
+    int count = 6,
+    DateTime? anchorMonth,
+  }) {
+    final anchor = anchorMonth ?? _selectedMonth;
+    final list = <MonthlySummary>[];
+    for (int i = count - 1; i >= 0; i--) {
+      final m = DateTime(anchor.year, anchor.month - i);
+      list.add(
+        MonthlySummary(
+          month: m,
+          income: getMonthlyIncome(m),
+          expense: getMonthlyExpense(m),
+        ),
+      );
+    }
+    return list;
+  }
+
+  double _sumByType(List<TransactionModel> list, TransactionType type) {
+    double total = 0;
+    for (final t in list) {
+      if (t.type == type) total += t.amount;
+    }
+    return _round(total);
+  }
+
+  double _round(double v) => double.parse(v.toStringAsFixed(2));
 }

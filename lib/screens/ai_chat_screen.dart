@@ -1,24 +1,17 @@
-// ============================================================================
-// اسم الملف: ai_chat_screen.dart
-// وظيفة الملف: شاشة المساعد المالي التفاعلية (واجهة الدردشة مع الذكاء الاصطناعي).
-// علاقته بالمشروع: هي الشاشة التي تتيح للمستخدم التحدث مع الروبوت، وطلب تحليل أو حفظ عمليات بمجرد كتابتها نصياً.
-// أين يتم استخدامه: يُنقل إليها من الزر العائم في الرئيسية، أو من صفحة الملف الشخصي.
-// ============================================================================
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-
-import '../providers/ai_assistant_provider.dart';
-import '../providers/transaction_provider.dart';
-import '../providers/budget_provider.dart';
-import '../models/transaction_model.dart';
+import 'package:uuid/uuid.dart';
+import '../config/app_theme.dart';
+import '../core/utils/currency_formatter.dart';
 import '../models/chat_message.dart';
-import '../config/api_config.dart';
+import '../models/transaction_model.dart';
+import '../providers/ai_assistant_provider.dart';
+import '../providers/budget_provider.dart';
+import '../providers/category_provider.dart';
+import '../providers/theme_provider.dart';
+import '../providers/transaction_provider.dart';
+import 'add_edit_transaction_screen.dart';
 
-// ==========================================
-// كلاس شاشة الدردشة الذكية (AiChatScreen)
-// ==========================================
-// StatefulWidget لأننا نحتاج للتحكم بحقل الكتابة، وحركة التمرير (النزول للأسفل تلقائياً).
 class AiChatScreen extends StatefulWidget {
   const AiChatScreen({super.key});
 
@@ -27,321 +20,295 @@ class AiChatScreen extends StatefulWidget {
 }
 
 class _AiChatScreenState extends State<AiChatScreen> {
-  
-  // ==========================================
-  // المتغيرات
-  // ==========================================
-  
-  // متحكم حقل كتابة الرسالة
-  final TextEditingController _messageController = TextEditingController();
-  
-  // متحكم التمرير (لكي ننزل لأسفل الدردشة مع كل رسالة جديدة)
-  final ScrollController _scrollController = ScrollController();
+  static const _uuid = Uuid();
 
-  // نحتفظ بمرجع للـ Provider هنا، لكي نتمكن من الوصول إليه في دالة dispose() بأمان
+  final _messageController = TextEditingController();
+  final _scrollController = ScrollController();
+
   AiAssistantProvider? _aiProvider;
+  bool _scrollScheduled = false;
 
-  // ==========================================
-  // دالة التهيئة (initState)
-  // ==========================================
   @override
   void initState() {
     super.initState();
-    
-    // addPostFrameCallback: تجعل الكود ينتظر حتى تُبنى الشاشة بالكامل لأول مرة
-    // قبل أن يحاول الوصول إلى Providers وإرسال الرسالة الترحيبية.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return; // تأكد أن المستخدم لم يغلق الشاشة بسرعة
-
-      // 1. استخراج الـ Provider وحفظه
-      _aiProvider = Provider.of<AiAssistantProvider>(context, listen: false);
-
-      // 2. إرسال الرسالة الترحيبية من الروبوت (تلقائياً عند الفتح)
-      _aiProvider!.addWelcomeMessage();
-
-      // 3. نُضيف مستمعاً: كلما ظهرت رسالة جديدة أو تغيرت البيانات، 
-      // سنستدعي دالة _scrollToBottom للنزول لآخر الدردشة.
-      _aiProvider!.addListener(_scrollToBottom);
+      if (!mounted) return;
+      _aiProvider = context.read<AiAssistantProvider>();
+      _aiProvider!.ensureWelcomeMessage();
+      _aiProvider!.addListener(_scheduleScrollToBottom);
     });
   }
 
-  // ==========================================
-  // دالة التنظيف والإغلاق (dispose)
-  // ==========================================
   @override
   void dispose() {
-    // إزالة المستمع حتى لا يعمل في الخلفية ويستهلك الذاكرة
-    _aiProvider?.removeListener(_scrollToBottom);
-    
+    _aiProvider?.removeListener(_scheduleScrollToBottom);
     _messageController.dispose();
     _scrollController.dispose();
     super.dispose();
   }
 
-  // ==========================================
-  // دالة التمرير التلقائي لأسفل الشاشة
-  // ==========================================
-  void _scrollToBottom() {
-    // نتحقق أولاً أن الشاشة موجودة ولها ScrollController
-    if (_scrollController.hasClients) {
-      // نؤخر التمرير قليلاً (50 ملي ثانية) لنعطي الواجهة وقتاً لرسم الرسالة الجديدة
-      Future.delayed(const Duration(milliseconds: 50), () {
-        if (_scrollController.hasClients) {
-          // التمرير إلى أقصى حد متاح في الأسفل بحركة ناعمة
-          _scrollController.animateTo(
-            _scrollController.position.maxScrollExtent,
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeOut,
-          );
-        }
-      });
-    }
+  void _scheduleScrollToBottom() {
+    if (_scrollScheduled || !mounted) return;
+    _scrollScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollScheduled = false;
+      if (!mounted || !_scrollController.hasClients) return;
+      _scrollController.animateTo(
+        _scrollController.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+      );
+    });
   }
 
-  // ==========================================
-  // دالة إرسال رسالة من المستخدم للروبوت
-  // ==========================================
-  void _sendMessage(String text) async {
-    if (text.trim().isEmpty) return; // منع إرسال نص فارغ
+  AiFinancialContext _buildContext() {
+    final tx = context.read<TransactionProvider>();
+    final budget = context.read<BudgetProvider>();
+    final cats = context.read<CategoryProvider>();
+    final theme = context.read<ThemeProvider>();
+    final month = tx.selectedMonth;
 
-    // تفريغ الحقل فوراً بعد الإرسال
-    _messageController.clear();
-
-    // جلب معلومات الرصيد والميزانية لإرسالها للروبوت كسياق (لكي يعرف وضع المستخدم المالي)
-    final transProvider = Provider.of<TransactionProvider>(context, listen: false);
-    final budgetProvider = Provider.of<BudgetProvider>(context, listen: false);
-
-    // إرسال الطلب إلى AiAssistantProvider
-    await Provider.of<AiAssistantProvider>(context, listen: false).sendMessage(
-      text,
-      totalIncome: transProvider.getTotalIncome(),
-      totalExpense: transProvider.getTotalExpense(),
-      balance: transProvider.getBalance(),
-      monthlyBudget: budgetProvider.monthlyBudget,
+    return AiFinancialContext(
+      currency: theme.currency,
+      selectedMonth: month,
+      monthlyIncome: tx.getMonthlyIncome(month),
+      monthlyExpense: tx.getMonthlyExpense(month),
+      totalBalance: tx.getBalance(),
+      monthlyBudget: budget.monthlyBudget,
+      spendingByCategory: tx.getExpenseByCategory(month),
+      recentTransactions: tx.getTransactionsForMonth(month),
+      expenseCategories: cats.categoryNamesForType(TransactionType.expense),
+      incomeCategories: cats.categoryNamesForType(TransactionType.income),
     );
   }
 
-  // ==========================================
-  // دالة حفظ العملية التي اكتشفها الذكاء الاصطناعي من النص
-  // ==========================================
-  void _saveParsedTransaction(
-    Map<String, dynamic> data, // البيانات المستخرجة
-    DateTime messageTimestamp, // توقيت الرسالة لمعرفة أي رسالة تم ضغطها
-  ) {
-    // تحديد النوع (دخل أم مصروف)
-    final type = data['type'] == 'income'
-        ? TransactionType.income
-        : TransactionType.expense;
+  Future<void> _sendMessage(String text) async {
+    final ai = context.read<AiAssistantProvider>();
+    if (ai.isLoading || text.trim().isEmpty) return;
+    _messageController.clear();
+    await ai.sendMessage(text, financialContext: _buildContext());
+  }
 
-    // التعامل الآمن مع الأرقام (قد تصل كـ int أو double من الـ API)
-    final amount = (data['amount'] is int)
-        ? (data['amount'] as int).toDouble()
-        : (data['amount'] as num).toDouble();
-
-    // بناء العملية
-    final newTransaction = TransactionModel(
-      id: DateTime.now().toString(),
-      title: data['note'] ?? data['category'] ?? 'عملية',
-      amount: amount,
-      category: data['category'] ?? 'أخرى',
-      note: data['note'] ?? '',
-      type: type,
+  Future<void> _saveParsedTransaction(
+    String messageId,
+    ParsedTransaction item,
+  ) async {
+    final tx = TransactionModel(
+      id: _uuid.v4(),
+      title: item.title,
+      amount: item.amount,
+      category: item.category,
+      note: item.note,
+      type: item.type,
       date: DateTime.now(),
     );
 
-    // إضافة العملية لمزود العمليات (سيتم خصمها من الرصيد تلقائياً)
-    Provider.of<TransactionProvider>(context, listen: false)
-        .addTransaction(newTransaction);
+    final transProvider = context.read<TransactionProvider>();
+    final aiProvider = context.read<AiAssistantProvider>();
 
-    // نخبر مزود الذكاء الاصطناعي أننا "حفظنا" هذه العملية، 
-    // لكي يغير شكل الزر في المحادثة إلى "تم الحفظ" ويمنع الحفظ المكرر.
-    Provider.of<AiAssistantProvider>(context, listen: false)
-        .markMessageAsSaved(messageTimestamp);
+    await transProvider.addTransaction(tx);
+    await aiProvider.markTransactionAsSaved(
+      messageId: messageId,
+      parsedTransactionId: item.id,
+    );
 
-    // رسالة نجاح منبثقة
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('✓ تم حفظ العملية بنجاح!'),
-        backgroundColor: Colors.green,
-        duration: Duration(seconds: 2),
+        backgroundColor: AppTheme.incomeColor,
+        content: Text('تم حفظ العملية بنجاح'),
       ),
     );
   }
 
-  // ==========================================
-  // بناء الواجهة (build)
-  // ==========================================
+  Future<void> _editAndSaveParsed(
+    String messageId,
+    ParsedTransaction item,
+  ) async {
+    final saved = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AddEditTransactionScreen(
+          initialType: item.type,
+          prefilledTitle: item.title,
+          prefilledAmount: item.amount,
+          prefilledCategory: item.category,
+          prefilledNote: item.note,
+        ),
+      ),
+    );
+
+    if (saved == true && mounted) {
+      await context.read<AiAssistantProvider>().markTransactionAsSaved(
+            messageId: messageId,
+            parsedTransactionId: item.id,
+          );
+    }
+  }
+
+  Future<void> _confirmClearChat() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('مسح المحادثة'),
+        content: const Text('هل تريد مسح سجل المحادثة والبدء من جديد؟'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, false),
+            child: const Text('إلغاء'),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: AppTheme.expenseColor),
+            onPressed: () => Navigator.pop(dialogCtx, true),
+            child: const Text('مسح'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true && mounted) {
+      await context.read<AiAssistantProvider>().clearChat();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final currency = context.watch<ThemeProvider>().currency;
+    final aiProvider = context.watch<AiAssistantProvider>();
+
     return Scaffold(
-      
-      // -------- الشريط العلوي --------
       appBar: AppBar(
-        title: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        title: const Row(
           children: [
-            IconButton(
-            icon: const Icon(Icons.delete_outline),
-            tooltip: 'مسح المحادثة',
-            onPressed: () {
-              Provider.of<AiAssistantProvider>(context, listen: false)
-                  .clearChat();
-            },
-          ),
-            const Row(
-
-              children: [
-                 // أيقونة روبوت
-
-                Text('المساعد الذكي'),
-                SizedBox(width: 8),
-                Icon(Icons.smart_toy),
-              ],
-            ),
+            Icon(Icons.auto_awesome, size: 22),
+            SizedBox(width: 8),
+            Text('المساعد المالي الذكي'),
           ],
         ),
         actions: [
-          // زر سلة مهملات لمسح سجل الدردشة
-          
+          IconButton(
+            tooltip: 'مسح المحادثة',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: _confirmClearChat,
+          ),
         ],
       ),
-      
       body: Column(
         children: [
-          
-          // -------- شريط تحذير إذا لم يتم وضع مفتاح API --------
-          // (سيختفي إذا كان المفتاح موجوداً)
-          if (!ApiConfig.isApiKeySet)
+          if (!aiProvider.isAiConfigured)
             Container(
-              padding: const EdgeInsets.all(12),
-              color: Colors.orange.withValues(alpha: 0.2),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              color: AppTheme.warningColor.withValues(alpha: 0.14),
               child: const Row(
                 children: [
-                  Icon(Icons.warning, color: Colors.orange),
+                  Icon(Icons.offline_bolt, color: AppTheme.warningColor),
                   SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'لم يتم إعداد مفتاح API. المحادثة لن تعمل.',
-                      style: TextStyle(color: Colors.orange, fontSize: 13),
+                      'الوضع المحلي مفعّل: يمكنك تسجيل العمليات نصياً بدون إنترنت، أو إضافة اتصال Gemini من الإعدادات للتحليل الذكي.',
+                      style: TextStyle(fontSize: 12),
                     ),
                   ),
                 ],
               ),
             ),
 
-          // -------- منطقة الدردشة (الرسائل) --------
-          // Expanded لتأخذ كل المساحة المتبقية فوق حقل الكتابة
+          // -------- قائمة الرسائل --------
           Expanded(
-            child: Consumer<AiAssistantProvider>(
-              builder: (context, aiProvider, child) {
-                // عرض الرسائل باستخدام ListView.builder لأداء عالي
-                return ListView.builder(
-                  controller: _scrollController,
-                  padding: const EdgeInsets.all(16),
-                  itemCount: aiProvider.messages.length,
-                  itemBuilder: (context, index) {
-                    final message = aiProvider.messages[index];
-                    
-                    // نتحقق إذا كانت هذه هي الرسالة الأخيرة
-                    final isLastMsg = index == aiProvider.messages.length - 1;
+            child: ListView.builder(
+              controller: _scrollController,
+              padding: const EdgeInsets.all(16),
+              itemCount: aiProvider.messages.length,
+              itemBuilder: (context, index) {
+                final message = aiProvider.messages[index];
+                final isLast = index == aiProvider.messages.length - 1;
+                final showTyping = !message.isUser &&
+                    message.text.isEmpty &&
+                    aiProvider.isLoading &&
+                    isLast;
 
-                    // منطق إظهار "النقاط المتحركة" (يعني الروبوت يفكر/يكتب)
-                    // متى تظهر؟ إذا كانت رسالة روبوت، ولم يصل أي حرف بعد، وهو في حالة تحميل، وهي آخر رسالة.
-                    final showLoadingDots = !message.isUser &&
-                        message.text.isEmpty &&
-                        aiProvider.isLoading &&
-                        isLastMsg;
-
-                    // رسم فقاعة الرسالة
-                    return _buildMessageBubble(
-                      message,
-                      showLoadingDots,
-                      aiProvider,
-                    );
-                  },
+                return _MessageBubble(
+                  message: message,
+                  currency: currency,
+                  showTyping: showTyping,
+                  isLoading: aiProvider.isLoading,
+                  onRetry: aiProvider.retryLastMessage,
+                  onSaveTransaction: (tx) =>
+                      _saveParsedTransaction(message.id, tx),
+                  onEditTransaction: (tx) => _editAndSaveParsed(message.id, tx),
                 );
               },
             ),
           ),
 
-          // -------- أزرار التلميحات السريعة (Quick Prompts) --------
-          // صف يمرر أفقياً يعرض أفكاراً للمستخدم
+          // -------- اقتراحات عملية سريعة --------
           SizedBox(
-            height: 50,
+            height: 44,
             child: ListView(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
               children: [
-                _buildQuickChip('اتغديت ب 300 ريال'),
-                _buildQuickChip('حلل مصروفاتي'),
-                _buildQuickChip('شخصيتي المالية'),
-                _buildQuickChip('هل انا بخيل'),
-                _buildQuickChip('  هل انا مبذر '),
-                _buildQuickChip('هل استطيع الزواج'),
+                _quickChip('اتغديت ب 1500 وباص ب 300', aiProvider.isLoading),
+                _quickChip('حلل مصروفاتي هذا الشهر', aiProvider.isLoading),
+                _quickChip('وين أكثر شي تروح فلوسي؟', aiProvider.isLoading),
+                _quickChip('كم أقدر أصرف يومياً؟', aiProvider.isLoading),
+                _quickChip('أبوي أعطاني 20000', aiProvider.isLoading),
               ],
             ),
           ),
+          const SizedBox(height: 6),
 
-          // -------- حقل إدخال النص وزر الإرسال (أسفل الشاشة) --------
+          // -------- شريط الإدخال --------
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
             decoration: BoxDecoration(
-              color: Theme.of(context).cardTheme.color,
-              // ظل خفيف فوق حقل الكتابة
+              color: theme.cardTheme.color,
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 10,
+                  color: Colors.black.withValues(alpha: 0.06),
+                  blurRadius: 8,
                   offset: const Offset(0, -2),
                 ),
               ],
             ),
             child: Row(
               children: [
-                // حقل الكتابة
-                 Consumer<AiAssistantProvider>(
-                  builder: (context, aiProvider, child) {
-                    return CircleAvatar(
-                      backgroundColor: const Color(0xFF2f8f83),
-                      child: RotatedBox(
-                        quarterTurns: 2,
-                        child: IconButton(
-                          icon: const Icon(Icons.send, color: Colors.white),
-                          // تعطيل الزر (null) إذا كان الروبوت يقوم بمعالجة حالياً لمنع السبام
-                          onPressed: aiProvider.isLoading
-                              ? null
-                              : () => _sendMessage(_messageController.text),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-                const SizedBox(width: 8),
-
                 Expanded(
                   child: TextField(
-                    textAlign: TextAlign.right,
                     controller: _messageController,
+                    textInputAction: TextInputAction.send,
                     decoration: InputDecoration(
-                      hintText: 'اكتب رسالتك أو عمليتك هنا ',
+                      hintText: 'اكتب مصروفك أو سؤالك المالي...',
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(24),
                         borderSide: BorderSide.none,
                       ),
                       filled: true,
-                      fillColor: Colors.grey.withValues(alpha: 0.1),
+                      fillColor: theme.colorScheme.surfaceContainerHighest
+                          .withValues(alpha: 0.55),
                       contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 20,
+                        horizontal: 18,
                         vertical: 10,
                       ),
                     ),
-                    // عند ضغط "Enter" من الكيبورد يتم الإرسال
-                    onSubmitted: _sendMessage,
+                    onSubmitted: aiProvider.isLoading ? null : _sendMessage,
                   ),
                 ),
-                
-                // زر الإرسال
-               
+                const SizedBox(width: 8),
+                CircleAvatar(
+                  backgroundColor: aiProvider.isLoading
+                      ? theme.disabledColor
+                      : AppTheme.primaryColor,
+                  child: IconButton(
+                    tooltip: 'إرسال',
+                    icon: const Icon(Icons.send_rounded, color: Colors.white),
+                    onPressed: aiProvider.isLoading
+                        ? null
+                        : () => _sendMessage(_messageController.text),
+                  ),
+                ),
               ],
             ),
           ),
@@ -350,40 +317,58 @@ class _AiChatScreenState extends State<AiChatScreen> {
     );
   }
 
-  // ============================================================
-  // دالة بناء فقاعة الرسالة الواحدة
-  // ============================================================
-  Widget _buildMessageBubble(
-    ChatMessage message,
-    bool showLoadingDots,
-    AiAssistantProvider aiProvider,
-  ) {
-    // معرفة هل الرسالة من المستخدم أم من الروبوت
+  Widget _quickChip(String label, bool disabled) {
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(end: 8),
+      child: ActionChip(
+        label: Text(label, style: const TextStyle(fontSize: 12)),
+        onPressed: disabled ? null : () => _sendMessage(label),
+      ),
+    );
+  }
+}
+
+class _MessageBubble extends StatelessWidget {
+  final ChatMessage message;
+  final AppCurrency currency;
+  final bool showTyping;
+  final bool isLoading;
+  final VoidCallback onRetry;
+  final ValueChanged<ParsedTransaction> onSaveTransaction;
+  final ValueChanged<ParsedTransaction> onEditTransaction;
+
+  const _MessageBubble({
+    required this.message,
+    required this.currency,
+    required this.showTyping,
+    required this.isLoading,
+    required this.onRetry,
+    required this.onSaveTransaction,
+    required this.onEditTransaction,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final isUser = message.isUser;
 
     return Align(
-      // المحاذاة: رسالة المستخدم لليمين، والروبوت لليسار
-      alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+      alignment: isUser
+          ? AlignmentDirectional.centerStart
+          : AlignmentDirectional.centerEnd,
       child: Container(
-        alignment: Alignment.topRight,
-        
-        margin: const EdgeInsets.only(bottom: 16),
-        // الحد الأقصى للعرض هو 80% من الشاشة لكي لا تلتصق بالطرف الآخر
+        margin: const EdgeInsets.only(bottom: 14),
         constraints: BoxConstraints(
-          maxWidth: MediaQuery.of(context).size.width * 0.8,
+          maxWidth: MediaQuery.of(context).size.width * 0.84,
         ),
-        // تصميم الفقاعة (اللون وتدوير الزوايا)
+        padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          // المستخدم لونه بنفسجي، الروبوت يأخذ لون البطاقة الافتراضي (أبيض أو رمادي غامق)
-          color: isUser
-              ? const Color(0xFF2f8f83) 
-              : Theme.of(context).cardTheme.color,
-          // تدوير كل الزوايا عدا زاوية واحدة حسب المرسل (لتشبه ذيل الفقاعة)
-          borderRadius: BorderRadius.only(
-            topLeft: const Radius.circular(16),
-            topRight: const Radius.circular(16),
-            bottomLeft: Radius.circular(isUser ? 16 : 0),
-            bottomRight: Radius.circular(isUser ? 0 : 16),
+          color: isUser ? AppTheme.primaryColor : theme.cardTheme.color,
+          borderRadius: BorderRadiusDirectional.only(
+            topStart: const Radius.circular(16),
+            topEnd: const Radius.circular(16),
+            bottomStart: Radius.circular(isUser ? 4 : 16),
+            bottomEnd: Radius.circular(isUser ? 16 : 4),
           ),
           boxShadow: [
             BoxShadow(
@@ -393,168 +378,79 @@ class _AiChatScreenState extends State<AiChatScreen> {
             ),
           ],
         ),
-        padding: const EdgeInsets.all(14),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
+          crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            
-            // 1. إذا كان ينتظر النص، نعرض النقاط المتحركة
-            if (showLoadingDots)
-              const _TypingDots()
-              
-            // 2. إذا فشلت الرسالة (خطأ انترنت)
+            if (message.isOfflineFallback)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.offline_bolt,
+                      size: 14,
+                      color: theme.colorScheme.primary,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      'تحليل محلي بدون إنترنت',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: theme.colorScheme.primary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (showTyping)
+              const _TypingIndicator()
             else if (message.hasFailed)
               Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // رسالة الخطأ باللون الأحمر
                   Row(
                     children: [
-                      const Icon(Icons.error_outline, color: Colors.red, size: 18),
+                      const Icon(
+                        Icons.error_outline,
+                        color: AppTheme.expenseColor,
+                        size: 18,
+                      ),
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
                           message.text,
-                          style: const TextStyle(color: Colors.red, fontSize: 13),
+                          style: const TextStyle(
+                            color: AppTheme.expenseColor,
+                            fontSize: 13,
+                          ),
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 10),
-                  
-                  // زر إعادة المحاولة
-                  GestureDetector(
-                    // نمنع الضغط إذا كان أصلاً يعيد المحاولة الآن
-                    onTap: aiProvider.isLoading
-                        ? null 
-                        : () => aiProvider.retryLastMessage(),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF2f8f83).withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: const Color(0xFF2f8f83).withValues(alpha: 0.4)),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.refresh, size: 16, color: Color(0xFF2f8f83)),
-                          SizedBox(width: 6),
-                          Text(
-                            'إعادة المحاولة',
-                            style: TextStyle(
-                              color: Color(0xFF2f8f83),
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                  OutlinedButton.icon(
+                    onPressed: isLoading ? null : onRetry,
+                    icon: const Icon(Icons.refresh, size: 16),
+                    label: const Text('إعادة المحاولة'),
                   ),
                 ],
               )
-              
-            // 3. الحالة الطبيعية: عرض النص
             else
-              // SelectableText يسمح للمستخدم بنسخ أجزاء من النص
-              SelectableText(
-                message.text,
-                style: TextStyle(
-                  // لون النص أبيض للمستخدم، وأسود/أبيض للروبوت (حسب الثيم)
-                  color: isUser ? Colors.white : null,
-                  fontSize: 15,
-                  height: 1.5,
-                ),
+              _FormattedMessageText(
+                text: message.text,
+                color: isUser ? Colors.white : theme.colorScheme.onSurface,
               ),
-
-            // ==========================================
-            // بطاقة عرض العملية (إذا اكتشفها الروبوت)
-            // ==========================================
-            // إذا كان parsedTransaction يحتوي على بيانات، سنرسم صندوقاً خاصاً
-            if (message.parsedTransaction != null) ...[
+            if (message.parsedTransactions.isNotEmpty) ...[
               const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                  // لون إطار البطاقة (أخضر للدخل، أحمر للمصروف)
-                  border: Border.all(
-                    color: (message.parsedTransaction!['type'] == 'income'
-                            ? Colors.green
-                            : Colors.red)
-                        .withValues(alpha: 0.3),
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'تم التعرف على: '
-                      '${message.parsedTransaction!['note'] ?? message.parsedTransaction!['category']}',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: isUser ? Colors.white : null,
-                      ),
-                    ),
-                    Text(
-                      'المبلغ: ${message.parsedTransaction!['amount']} ريال',
-                      style: TextStyle(
-                        color: isUser ? Colors.white70 : Colors.grey[700],
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-
-                    // هل تم الحفظ من قبل؟
-                    if (message.isSaved)
-                      // نعم: عرض شارة "تم الحفظ" الخضراء بدلاً من الزر
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        decoration: BoxDecoration(
-                          color: Colors.green.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.green.withValues(alpha: 0.4)),
-                        ),
-                        child: const Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.check_circle, color: Colors.green, size: 18),
-                            SizedBox(width: 6),
-                            Text(
-                              'تم الحفظ بالفعل',
-                              style: TextStyle(
-                                color: Colors.green,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ],
-                        ),
-                      )
-                    else
-                      // لا: عرض زر "حفظ العملية"
-                      ElevatedButton.icon(
-                        // استدعاء دالة الحفظ مع تمرير الـ Timestamp للتمييز
-                        onPressed: () => _saveParsedTransaction(
-                          message.parsedTransaction!,
-                          message.timestamp, 
-                        ),
-                        icon: const Icon(Icons.save, size: 18),
-                        label: const Text('حفظ العملية'),
-                        style: ElevatedButton.styleFrom(
-                          // اللون حسب النوع
-                          backgroundColor:
-                              message.parsedTransaction!['type'] == 'income'
-                                  ? Colors.green
-                                  : Colors.red,
-                          foregroundColor: Colors.white,
-                          minimumSize: const Size(double.infinity, 36),
-                        ),
-                      ),
-                  ],
+              ...message.parsedTransactions.map(
+                (parsed) => _ParsedTransactionCard(
+                  item: parsed,
+                  currency: currency,
+                  onSave: () => onSaveTransaction(parsed),
+                  onEdit: () => onEditTransaction(parsed),
                 ),
               ),
             ],
@@ -563,94 +459,198 @@ class _AiChatScreenState extends State<AiChatScreen> {
       ),
     );
   }
+}
 
-  // ============================================================
-  // دالة مساعدة لرسم زر سريع (التلميحات)
-  // ============================================================
-  Widget _buildQuickChip(String text) {
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(start: 8, bottom: 8),
-      child: ActionChip(
-        label: Text(text),
-        backgroundColor: const Color(0xFF2f8f83).withValues(alpha: 0.1),
-        labelStyle: const TextStyle(color: Color(0xFF2f8f83), fontSize: 13),
-        side: BorderSide.none,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        onPressed: () {
-          // عند الضغط ينسخ النص لحقل الكتابة ويرسله فوراً
-          _messageController.text = text;
-          _sendMessage(text);
-        },
+class _ParsedTransactionCard extends StatelessWidget {
+  final ParsedTransaction item;
+  final AppCurrency currency;
+  final VoidCallback onSave;
+  final VoidCallback onEdit;
+
+  const _ParsedTransactionCard({
+    required this.item,
+    required this.currency,
+    required this.onSave,
+    required this.onEdit,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isIncome = item.type == TransactionType.income;
+    final accent = isIncome ? AppTheme.incomeColor : AppTheme.expenseColor;
+
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: accent.withValues(alpha: 0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                isIncome ? Icons.arrow_downward : Icons.arrow_upward,
+                size: 16,
+                color: accent,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  item.title,
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+              Text(
+                CurrencyFormatter.format(item.amount, currency),
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: accent,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'التصنيف: ${item.category} • ${isIncome ? "دخل" : "مصروف"}',
+            style: TextStyle(
+              fontSize: 12,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (item.isSaved)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              decoration: BoxDecoration(
+                color: AppTheme.incomeColor.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.check_circle,
+                    color: AppTheme.incomeColor,
+                    size: 18,
+                  ),
+                  SizedBox(width: 6),
+                  Text(
+                    'تم الحفظ',
+                    style: TextStyle(
+                      color: AppTheme.incomeColor,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: onSave,
+                    icon: const Icon(Icons.save_outlined, size: 17),
+                    label: const Text('حفظ'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: accent,
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton(
+                  onPressed: onEdit,
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                  ),
+                  child: const Text('تعديل'),
+                ),
+              ],
+            ),
+        ],
       ),
     );
   }
 }
 
-// ============================================================================
-// كلاس خاص بالنقاط المتحركة (_TypingDots)
-// وظيفته: إظهار ثلاث نقاط تقفز لتشعر المستخدم أن الروبوت يكتب الآن
-// ============================================================================
-class _TypingDots extends StatefulWidget {
-  const _TypingDots();
+/// عارض خفيف للنص يدعم تنسيق العريض **bold** دون إظهار النجمات الخام.
+class _FormattedMessageText extends StatelessWidget {
+  final String text;
+  final Color color;
+
+  const _FormattedMessageText({
+    required this.text,
+    required this.color,
+  });
 
   @override
-  State<_TypingDots> createState() => _TypingDotsState();
+  Widget build(BuildContext context) {
+    final spans = <TextSpan>[];
+    final regex = RegExp(r'\*\*(.+?)\*\*');
+    int lastEnd = 0;
+
+    for (final match in regex.allMatches(text)) {
+      if (match.start > lastEnd) {
+        spans.add(TextSpan(text: text.substring(lastEnd, match.start)));
+      }
+      spans.add(
+        TextSpan(
+          text: match.group(1),
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+      );
+      lastEnd = match.end;
+    }
+
+    if (lastEnd < text.length) {
+      spans.add(TextSpan(text: text.substring(lastEnd)));
+    }
+
+    return SelectableText.rich(
+      TextSpan(
+        style: TextStyle(color: color, fontSize: 14.5, height: 1.55),
+        children: spans,
+      ),
+    );
+  }
 }
 
-class _TypingDotsState extends State<_TypingDots>
-    with SingleTickerProviderStateMixin {
-      
-  late AnimationController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    // إعداد الحركة لتستغرق 800 ملي ثانية للذهاب والعودة، وتتكرر باستمرار
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 800),
-    )..repeat(reverse: true);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
+class _TypingIndicator extends StatelessWidget {
+  const _TypingIndicator();
 
   @override
   Widget build(BuildContext context) {
     return Row(
       mainAxisSize: MainAxisSize.min,
-      // توليد 3 نقاط (دوائر)
-      children: List.generate(3, (index) {
-        
-        return AnimatedBuilder(
-          animation: _controller,
-          builder: (context, child) {
-            // نجعل كل نقطة تتأخر قليلاً عن سابقتها لتعطي تأثير "الموجة"
-            final delay = index * 0.3;
-            // حساب قيمة الشفافية بحيث تصعد وتنزل
-            final value = (_controller.value - delay).clamp(0.0, 1.0);
-            final opacity = (value < 0.5 ? value * 2 : (1 - value) * 2)
-                .clamp(0.3, 1.0);
-
-            // رسم النقطة بالشفافية المحسوبة
-            return Opacity(
-              opacity: opacity,
-              child: Container(
-                margin: const EdgeInsets.symmetric(horizontal: 3),
-                width: 8,
-                height: 8,
-                decoration: const BoxDecoration(
-                  color: Colors.grey, // نقطة رمادية
-                  shape: BoxShape.circle,
-                ),
-              ),
-            );
-          },
-        );
-      }),
+      children: [
+        SizedBox(
+          width: 16,
+          height: 16,
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: Theme.of(context).colorScheme.primary,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Text(
+          'جاري التفكير...',
+          style: TextStyle(
+            fontSize: 13,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
     );
   }
 }

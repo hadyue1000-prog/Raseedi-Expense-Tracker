@@ -1,11 +1,11 @@
 {
-    "name": "flutter_projects",
-    "short_name": "flutter_projects",
+    "name": "رصيدي - Rasidy",
+    "short_name": "رصيدي",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#2F8F83",
+    "theme_color": "#2F8F83",
+    "description": "تطبيق رصيدي لإدارة المصروفات والميزانية الشهرية بمساعد مالي ذكي.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

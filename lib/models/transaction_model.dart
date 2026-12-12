@@ -1,62 +1,23 @@
-// ============================================================================
-// اسم الملف: transaction_model.dart
-// وظيفة الملف: يحتوي على نموذج (Model) يمثل العملية المالية (سواء كانت دخل أو مصروف).
-// علاقته بالمشروع: هذا هو الهيكل الأساسي للبيانات في التطبيق، فالتطبيق بأكمله يدور حول "العمليات".
-// أين يتم استخدامه: يُستخدم في TransactionProvider، وفي الشاشات التي تعرض العمليات مثل 
-//                  HomeScreen و TransactionsScreen و StatisticsScreen.
-// ============================================================================
+enum TransactionType {
+  income,
+  expense;
 
-// تعريف أنواع العمليات المتاحة في التطبيق (Enum)
-// لماذا نستخدم enum؟
-// بدلاً من كتابة النوع كنص String (مثلاً "income" أو "expense") والذي قد نخطئ في كتابته إملائياً،
-// نستخدم enum لحصر الخيارات المتاحة، مما يمنع الأخطاء البرمجية ويجعل الكود أسهل في القراءة.
-enum TransactionType { 
-  income, // يمثل الدخل (إضافة رصيد)
-  expense // يمثل المصروف (خصم من الرصيد)
+  static TransactionType fromString(String? value) {
+    return value == 'income' ? TransactionType.income : TransactionType.expense;
+  }
 }
 
-// ==========================================
-// كلاس العملية المالية (TransactionModel)
-// ==========================================
-// هذا الكلاس يمثل عملية مالية واحدة في النظام.
-// نستخدم Model لتجميع كل تفاصيل العملية (المبلغ، التاريخ، النوع، إلخ) في كائن واحد (Object).
+/// نموذج العملية المالية (دخل أو مصروف).
 class TransactionModel {
-  
-  // معرف فريد للعملية (Unique ID)
-  // نوعه String، ونستخدمه للبحث عن العملية لتعديلها أو حذفها
-  final String id;          
+  final String id;
+  final String title;
+  final double amount;
+  final String category;
+  final String note;
+  final TransactionType type;
+  final DateTime date;
 
-  // عنوان العملية (مثلاً: راتب، غداء، بنزين)
-  // نوعه String، يُعرض كعنوان رئيسي في القوائم
-  final String title;       
-
-  // قيمة العملية (المبلغ)
-  // نوعه double (رقم عشري) لأنه قد يحتوي على كسور
-  final double amount;      
-
-  // التصنيف الخاص بالعملية (مثلاً: أكل، مواصلات، دراسة)
-  // نوعه String، ويستخدم لاحقاً في شاشة الإحصائيات (StatisticsScreen) لتجميع المصروفات حسب التصنيف
-  final String category;    
-
-  // ملاحظة إضافية اختيارية
-  // نوعه String، تفيد المستخدم في تذكر تفاصيل العملية
-  final String note;        
-
-  // نوع العملية (هل هي دخل أم مصروف؟)
-  // نوعه TransactionType (الـ enum الذي عرفناه في الأعلى)
-  // بناءً عليه نحدد لون العملية (أخضر للدخل، أحمر للمصروف) وعملية الحساب (+ أو -)
-  final TransactionType type; 
-
-  // تاريخ ووقت تسجيل العملية
-  // نوعه DateTime، يُستخدم لعرض متى تمت العملية ولترتيب العمليات من الأحدث للأقدم
-  final DateTime date;      
-
-  // ==========================================
-  // البنّاء (Constructor)
-  // ==========================================
-  // نستخدمه لإنشاء كائن (Object) جديد يمثل عملية مالية.
-  // كلمة required تعني أنه إجباري إدخال جميع هذه القيم عند إنشاء أي عملية جديدة.
-  TransactionModel({
+  const TransactionModel({
     required this.id,
     required this.title,
     required this.amount,
@@ -65,4 +26,70 @@ class TransactionModel {
     required this.type,
     required this.date,
   });
+
+  TransactionModel copyWith({
+    String? id,
+    String? title,
+    double? amount,
+    String? category,
+    String? note,
+    TransactionType? type,
+    DateTime? date,
+  }) {
+    return TransactionModel(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      amount: amount ?? this.amount,
+      category: category ?? this.category,
+      note: note ?? this.note,
+      type: type ?? this.type,
+      date: date ?? this.date,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'title': title,
+      'amount': amount,
+      'category': category,
+      'note': note,
+      'type': type.name,
+      'date': date.toIso8601String(),
+    };
+  }
+
+  factory TransactionModel.fromJson(Map<String, dynamic> json) {
+    final rawAmount = json['amount'];
+    final double parsedAmount = rawAmount is num
+        ? rawAmount.toDouble()
+        : double.tryParse(rawAmount?.toString() ?? '') ?? 0.0;
+
+    return TransactionModel(
+      id: json['id']?.toString() ?? '',
+      title: json['title']?.toString() ?? '',
+      amount: parsedAmount,
+      category: json['category']?.toString() ?? 'أخرى',
+      note: json['note']?.toString() ?? '',
+      type: TransactionType.fromString(json['type']?.toString()),
+      date: DateTime.tryParse(json['date']?.toString() ?? '') ?? DateTime.now(),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is TransactionModel &&
+        other.id == id &&
+        other.title == title &&
+        other.amount == amount &&
+        other.category == category &&
+        other.note == note &&
+        other.type == type &&
+        other.date == date;
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, title, amount, category, note, type, date);
 }

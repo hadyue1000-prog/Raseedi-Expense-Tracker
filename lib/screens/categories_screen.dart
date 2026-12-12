@@ -1,18 +1,13 @@
-// ============================================================================
-// اسم الملف: categories_screen.dart
-// وظيفة الملف: شاشة لعرض وإدارة التصنيفات المتاحة للمصروفات.
-// علاقته بالمشروع: تتيح للمستخدم رؤية التصنيفات الجاهزة، وإضافة تصنيفات جديدة بلمسته الخاصة، وحذفها.
-// أين يتم استخدامه: يُنقل إليها من الإعدادات (SettingsScreen).
-// ============================================================================
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../config/app_theme.dart';
+import '../core/utils/currency_formatter.dart';
+import '../models/category_model.dart';
+import '../models/transaction_model.dart';
 import '../providers/category_provider.dart';
+import '../providers/theme_provider.dart';
+import '../providers/transaction_provider.dart';
 
-// ==========================================
-// كلاس شاشة التصنيفات (CategoriesScreen)
-// ==========================================
-// StatefulWidget لأننا نحتاج للتحكم باختيارات الألوان والأيقونات عند إضافة تصنيف جديد.
 class CategoriesScreen extends StatefulWidget {
   const CategoriesScreen({super.key});
 
@@ -20,437 +15,475 @@ class CategoriesScreen extends StatefulWidget {
   State<CategoriesScreen> createState() => _CategoriesScreenState();
 }
 
-class _CategoriesScreenState extends State<CategoriesScreen> {
-  
-  // ==========================================
-  // المتغيرات (لإضافة تصنيف جديد)
-  // ==========================================
-  
-  // قائمة ببعض الألوان الجميلة التي يختار منها المستخدم لون تصنيفه الجديد
-  final List<Color> _availableColors = [
-    Colors.red, Colors.pink, Colors.purple, Colors.deepPurple,
-    Colors.indigo, Colors.blue, Colors.teal, Colors.green,
-    Colors.lime, Colors.orange, Colors.brown, Colors.grey,
-  ];
+class _CategoriesScreenState extends State<CategoriesScreen>
+    with SingleTickerProviderStateMixin {
+  late TabController _tabController;
 
-  // قائمة ببعض الأيقونات التي تعبر عن مصروفات مختلفة
-  final List<IconData> _availableIcons = [
-    Icons.shopping_bag, Icons.sports_esports, Icons.local_hospital,
-    Icons.fitness_center, Icons.music_note, Icons.movie,
-    Icons.flight, Icons.coffee, Icons.pets, Icons.celebration,
-    Icons.build, Icons.work, Icons.card_giftcard, Icons.phone_android,
-    Icons.attach_money, Icons.star,
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 2, vsync: this);
+  }
 
-  // ============================================================
-  // دالة إظهار نافذة منبثقة لإضافة تصنيف جديد
-  // ============================================================
-  void _showAddCategoryDialog() {
-    // متحكمات الحقول داخل النافذة المنبثقة
-    final TextEditingController nameController = TextEditingController();
-    final TextEditingController descController = TextEditingController();
-    
-    // قيم افتراضية مبدئية للون والأيقونة
-    Color selectedColor = Colors.teal;
-    IconData selectedIcon = Icons.shopping_bag;
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
 
-    // showDialog تفتح صندوق حوار (AlertDialog) فوق الشاشة الحالية
-    showDialog(
+  TransactionType get _activeType =>
+      _tabController.index == 0
+          ? TransactionType.expense
+          : TransactionType.income;
+
+  Future<void> _openCategoryDialog({CategoryModel? existing}) async {
+    final type = existing?.type ?? _activeType;
+    await showDialog<void>(
       context: context,
-      builder: (context) {
-        // StatefulBuilder: نستخدمه لكي نتمكن من تغيير شكل (اللون/الأيقونة) 
-        // داخل الـ Dialog فوراً عند الضغط عليها، دون الحاجة لتحديث الشاشة الكاملة.
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              title: const Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  Text('إضافة تصنيف جديد'),
-                  SizedBox(width: 8),
-                  Icon(Icons.add_circle, color: Color(0xFF2f8f83)),
-                  
-                ],
-              ),
-              content: SingleChildScrollView( // لتمكين التمرير لو كبرت الشاشة
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    
-                    // -------- حقل اسم التصنيف --------
-                    TextField(
-                      textAlign: TextAlign.end,
-                      controller: nameController,
-                      decoration: InputDecoration(
-                        //labelText: 'اسم التصنيف ',
-                        label: Text(" التصنيف",textAlign: TextAlign.end,),
-                        
-                        
-
-                        hintText: 'مثال: رياضة',
-                         
-                      ),
-                      // عند الكتابة نُحدث النافذة ليظهر النص في مربع المعاينة بالأسفل
-                      onChanged: (val) => setDialogState(() {}),
-                    ),
-                    const SizedBox(height: 12),
-                    
-                    // -------- حقل الوصف --------
-                    TextField(
-                      controller: descController,
-                      decoration: const InputDecoration(
-                        labelText: ' الوصف',
-                        hintText: 'مثال: اشتراكات نادي رياضي',
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // -------- اختيار اللون --------
-                    const Text(
-                      'اختر اللون',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                    ),
-                    const SizedBox(height: 8),
-                    // Wrap: مثل الـ Row لكن ينزل للسطر الجديد تلقائياً إذا انتهت المساحة (ممتاز للشبكات)
-                    Wrap(
-                      spacing: 8, // المسافة الأفقية
-                      runSpacing: 8, // المسافة العمودية
-                      children: _availableColors.map((color) {
-                        final isSelected = selectedColor == color;
-                        return GestureDetector(
-                          // عند الضغط نغير اللون المختار
-                          onTap: () => setDialogState(() => selectedColor = color),
-                          // AnimatedContainer لجعل الانتقال ناعماً عند الاختيار
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            width: 32,
-                            height: 32,
-                            decoration: BoxDecoration(
-                              color: color,
-                              shape: BoxShape.circle,
-                              // إذا كان اللون مختاراً نضع له إطاراً أبيض وظل خفيف
-                              border: isSelected
-                                  ? Border.all(color: Colors.white, width: 3)
-                                  : null,
-                              boxShadow: isSelected
-                                  ? [BoxShadow(color: color.withValues(alpha: 0.6), blurRadius: 8)]
-                                  : null,
-                            ),
-                            // نضع علامة "صح" صغيرة داخل اللون المختار
-                            child: isSelected
-                                ? const Icon(Icons.check, color: Colors.white, size: 16)
-                                : null,
-                          ),
-                        );
-                      }).toList(), // تحويل الـ map إلى List
-                    ),
-                    const SizedBox(height: 16),
-
-                    // -------- اختيار الأيقونة --------
-                    const Text(
-                      'اختر الأيقونة',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: _availableIcons.map((icon) {
-                        final isSelected = selectedIcon == icon;
-                        return GestureDetector(
-                          onTap: () => setDialogState(() => selectedIcon = icon),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            width: 40,
-                            height: 40,
-                            decoration: BoxDecoration(
-                              // نلون خلفية الأيقونة إذا كانت مختارة
-                              color: isSelected
-                                  ? selectedColor.withValues(alpha: 0.2)
-                                  : Colors.grey.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(10),
-                              border: isSelected
-                                  ? Border.all(color: selectedColor, width: 2)
-                                  : null,
-                            ),
-                            child: Icon(
-                              icon,
-                              color: isSelected ? selectedColor : Colors.grey,
-                              size: 22,
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // -------- معاينة حية للتصنيف --------
-                    // تظهر فقط إذا كتب المستخدم شيئاً في حقل الاسم
-                    if (nameController.text.isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: selectedColor.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: selectedColor.withValues(alpha: 0.3)),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(selectedIcon, color: selectedColor),
-                            const SizedBox(width: 10),
-                            Text(
-                              nameController.text,
-                              style: TextStyle(
-                                color: selectedColor,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-               actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('إلغاء'),
-                ),
-                ElevatedButton.icon(
-                  onPressed: () {
-                    // تحقق من أن الاسم غير فارغ
-                    if (nameController.text.trim().isEmpty) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('يرجى إدخال اسم التصنيف')),
-                      );
-                      return;
-                    }
-                    
-                    // حفظ التصنيف في Provider ليتوفر في كل التطبيق (مثل شاشة إضافة المصروف)
-                    Provider.of<CategoryProvider>(context, listen: false).addCategory({
-                      'name': nameController.text.trim(),
-                      'icon': selectedIcon,
-                      'color': selectedColor,
-                      'description': descController.text.trim().isEmpty
-                          ? 'تصنيف مخصص'
-                          : descController.text.trim(),
-                      'isCustom': true, // نضع true لنميزه عن التصنيفات الأصلية (لكي نسمح بحذفه لاحقاً)
-                    });
-                    
-                    Navigator.pop(context); // إغلاق النافذة
-
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('تم إضافة تصنيف "${nameController.text.trim()}" بنجاح'),
-                        backgroundColor: Colors.green,
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.add),
-                  label: const Text('إضافة'),
-                  style: ElevatedButton.styleFrom(
-                    padding: EdgeInsets.all(8),
-                    backgroundColor: const Color(0xFF2f8f83),
-                    foregroundColor: Colors.white,
-                  ),
-                ),
-              ],
-              // أزرار الحفظ والإلغاء للنافذة
-             
-            );
-          },
-        );
-      },
+      builder: (_) => _CategoryFormDialog(type: type, existing: existing),
     );
   }
 
-  // ============================================================
-  // دالة حذف التصنيفات المخصصة
-  // ============================================================
-  void _deleteCategory(int index, String name) {
-    showDialog(
+  Future<void> _confirmDelete(CategoryModel category) async {
+    final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         title: const Text('حذف التصنيف'),
-        content: Text('هل أنت متأكد من حذف تصنيف "$name"؟'),
+        content: Text(
+          'هل أنت متأكد من حذف تصنيف «${category.name}»؟\n'
+          'سيتم نقل أي عمليات مرتبطة به إلى تصنيف «أخرى».',
+        ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogCtx, false),
             child: const Text('إلغاء'),
           ),
           TextButton(
-            onPressed: () {
-              Provider.of<CategoryProvider>(context, listen: false).deleteCategory(index);
-              Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('تم حذف تصنيف "$name"')),
-              );
-            },
-            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            style: TextButton.styleFrom(foregroundColor: AppTheme.expenseColor),
+            onPressed: () => Navigator.pop(dialogCtx, true),
             child: const Text('حذف'),
           ),
         ],
       ),
     );
+
+    if (confirmed != true || !mounted) return;
+
+    final catProvider = context.read<CategoryProvider>();
+    final txProvider = context.read<TransactionProvider>();
+    final deleted = await catProvider.deleteCategory(category.id);
+    if (deleted) {
+      await txProvider.reassignCategory(category.name, 'أخرى');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تم حذف تصنيف «${category.name}»')),
+      );
+    }
   }
 
-  // ============================================================
-  // بناء الواجهة الرئيسية للشاشة (build)
-  // ============================================================
   @override
   Widget build(BuildContext context) {
-    return Consumer<CategoryProvider>(
-      builder: (context, categoryProvider, child) {
-        final categories = categoryProvider.expenseCategories;
-        
-        return Scaffold(
-          appBar: AppBar(
-            title: const Text('التصنيفات'),
+    final categoryProvider = context.watch<CategoryProvider>();
+    final transProvider = context.watch<TransactionProvider>();
+    final currency = context.watch<ThemeProvider>().currency;
+    final expenseTotals = transProvider.getExpenseByCategory();
+    final incomeTotals = transProvider.getIncomeByCategory();
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('إدارة التصنيفات'),
+        bottom: TabBar(
+          controller: _tabController,
+          labelColor: Colors.white,
+          unselectedLabelColor: Colors.white70,
+          indicatorColor: Colors.white,
+          tabs: [
+            Tab(text: 'المصروفات (${categoryProvider.expenseCategories.length})'),
+            Tab(text: 'الدخل (${categoryProvider.incomeCategories.length})'),
+          ],
+        ),
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _openCategoryDialog(),
+        icon: const Icon(Icons.add),
+        label: const Text('تصنيف جديد'),
+      ),
+      body: TabBarView(
+        controller: _tabController,
+        children: [
+          _buildGrid(
+            categories: categoryProvider.expenseCategories,
+            totalsMap: expenseTotals,
+            currency: currency,
           ),
-          
-          // زر عائم بأسفل الشاشة (بجانبه نص) لفتح نافذة الإضافة
-          floatingActionButton: FloatingActionButton.extended(
-            onPressed: _showAddCategoryDialog,
-            backgroundColor: const Color(0xFF2f8f83),
-            foregroundColor: Colors.white,
-            icon: const Icon(Icons.add),
-            label: const Text('تصنيف جديد'),
+          _buildGrid(
+            categories: categoryProvider.incomeCategories,
+            totalsMap: incomeTotals,
+            currency: currency,
           ),
-          
-          body: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'تصنيفاتك (${categories.length})', // إظهار العدد الإجمالي
-                  style: const TextStyle(fontSize: 16, color: Colors.grey),
-                ),
-                const SizedBox(height: 16),
-                
-                // عرض التصنيفات كشبكة (Grid) 
-                Expanded(
-                  child: GridView.builder(
-                    // إعدادات الشبكة
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2, // عنصرين في كل سطر
-                      crossAxisSpacing: 12, // المسافة الأفقية
-                      mainAxisSpacing: 12,  // المسافة العمودية
-                      childAspectRatio: 1.3, // نسبة العرض إلى الارتفاع (مستطيل عرضي)
-                    ),
-                    itemCount: categories.length,
-                    itemBuilder: (context, index) {
-                      final category = categories[index];
-                      // نتأكد هل التصنيف من صنع المستخدم أم أساسي؟
-                      final isCustom = category['isCustom'] as bool;
-                      
-                      // نستخدم Stack لنتمكن من وضع عناصر فوق البطاقة (مثل زر الحذف وشارة مخصص)
-                      return Stack(
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGrid({
+    required List<CategoryModel> categories,
+    required Map<String, double> totalsMap,
+    required AppCurrency currency,
+  }) {
+    return GridView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 92),
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 220,
+        mainAxisExtent: 158,
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 12,
+      ),
+      itemCount: categories.length,
+      itemBuilder: (context, index) {
+        final cat = categories[index];
+        final spent = totalsMap[cat.name] ?? 0;
+
+        return Material(
+          color: cat.color.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(16),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: cat.isCustom ? () => _openCategoryDialog(existing: cat) : null,
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: cat.color.withValues(alpha: 0.3)),
+              ),
+              child: Stack(
+                children: [
+                  Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          
-                          // بطاقة التصنيف (نستخدم الدالة المساعدة _buildCategoryCard)
-                          _buildCategoryCard(
-                            name: category['name'],
-                            icon: category['icon'],
-                            color: category['color'],
-                            description: category['description'],
+                          Icon(cat.icon, color: cat.color, size: 32),
+                          const SizedBox(height: 8),
+                          Text(
+                            cat.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: cat.color,
+                              fontSize: 15,
+                            ),
                           ),
-                          
-                          // إذا كان مخصصاً، نضع زر الحذف الأحمر أعلى اليسار
-                          if (isCustom)
-                            PositionedDirectional(
-                              top: 4,
-                              start: 4,
-                              child: GestureDetector(
-                                onTap: () => _deleteCategory(index, category['name']),
-                                child: Container(
-                                  padding: const EdgeInsets.all(4),
-                                  decoration: const BoxDecoration(
-                                    color: Colors.red,
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: const Icon(Icons.close, color: Colors.white, size: 14),
-                                ),
+                          const SizedBox(height: 3),
+                          Text(
+                            cat.description,
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
+                            ),
+                          ),
+                          if (spent > 0) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              CurrencyFormatter.format(spent, currency),
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: cat.color,
                               ),
                             ),
-                            
-                          // إذا كان مخصصاً، نضع شارة "مخصص" أعلى الجانب الآخر
-                          if (isCustom)
-                            PositionedDirectional(
-                              top: 4,
-                              end: 4,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: (category['color'] as Color).withValues(alpha: 0.8),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: const Text(
-                                  'مخصص',
-                                  style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
-                                ),
-                              ),
-                            ),
+                          ],
                         ],
-                      );
-                    },
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                  if (cat.isCustom)
+                    PositionedDirectional(
+                      top: 2,
+                      end: 2,
+                      child: IconButton(
+                        tooltip: 'حذف التصنيف',
+                        icon: const Icon(
+                          Icons.close,
+                          size: 18,
+                          color: AppTheme.expenseColor,
+                        ),
+                        onPressed: () => _confirmDelete(cat),
+                      ),
+                    ),
+                  if (cat.isCustom)
+                    PositionedDirectional(
+                      top: 8,
+                      start: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: cat.color.withValues(alpha: 0.85),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Text(
+                          'مخصص',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 9,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         );
       },
     );
   }
+}
 
-  // ============================================================
-  // دالة مساعدة لرسم بطاقة التصنيف
-  // ============================================================
-  Widget _buildCategoryCard({
-    required String name,
-    required IconData icon,
-    required Color color,
-    required String description,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      // التمدد لملء المساحة المتاحة في الـ Grid
-      width: double.infinity,
-      height: double.infinity,
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withValues(alpha: 0.3)),
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, color: color, size: 36),
-          const SizedBox(height: 8),
-          Text(
-            name,
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              color: color,
-              fontSize: 16,
+/// نافذة مستقلة مع dispose سليم لمتحكمات النص (بدون تسريب ذاكرة).
+class _CategoryFormDialog extends StatefulWidget {
+  final TransactionType type;
+  final CategoryModel? existing;
+
+  const _CategoryFormDialog({
+    required this.type,
+    this.existing,
+  });
+
+  @override
+  State<_CategoryFormDialog> createState() => _CategoryFormDialogState();
+}
+
+class _CategoryFormDialogState extends State<_CategoryFormDialog> {
+  final _nameController = TextEditingController();
+  final _descController = TextEditingController();
+
+  late Color _selectedColor;
+  late String _selectedIconKey;
+  String? _errorText;
+
+  static const List<Color> _palette = [
+    Color(0xFFD94A4A),
+    Color(0xFFE91E63),
+    Color(0xFF9C27B0),
+    Color(0xFF3F51B5),
+    Color(0xFF2196F3),
+    Color(0xFF2F8F83),
+    Color(0xFF2E9B5F),
+    Color(0xFFFF9800),
+    Color(0xFF795548),
+    Color(0xFF607D8B),
+  ];
+
+  static const List<String> _iconKeys = [
+    'shopping_bag',
+    'coffee',
+    'restaurant',
+    'directions_bus',
+    'school',
+    'sports_esports',
+    'local_hospital',
+    'fitness_center',
+    'movie',
+    'flight',
+    'pets',
+    'celebration',
+    'build',
+    'work',
+    'card_giftcard',
+    'phone_android',
+    'attach_money',
+    'star',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = widget.existing;
+    if (existing != null) {
+      _nameController.text = existing.name;
+      _descController.text = existing.description;
+      _selectedColor = existing.color;
+      _selectedIconKey = existing.iconKey;
+    } else {
+      _selectedColor = _palette[5];
+      _selectedIconKey = _iconKeys.first;
+    }
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _descController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final provider = context.read<CategoryProvider>();
+    final txProvider = context.read<TransactionProvider>();
+    String? error;
+
+    if (widget.existing != null) {
+      final oldName = widget.existing!.name;
+      final updated = widget.existing!.copyWith(
+        name: _nameController.text.trim(),
+        description: _descController.text.trim().isEmpty
+            ? 'تصنيف مخصص'
+            : _descController.text.trim(),
+        iconKey: _selectedIconKey,
+        colorValue: _selectedColor.toARGB32(),
+      );
+      error = await provider.updateCategory(updated);
+      if (error == null && oldName != updated.name) {
+        await txProvider.reassignCategory(oldName, updated.name);
+      }
+    } else {
+      error = await provider.addCategory(
+        name: _nameController.text,
+        description: _descController.text,
+        iconKey: _selectedIconKey,
+        colorValue: _selectedColor.toARGB32(),
+        type: widget.type,
+      );
+    }
+
+    if (!mounted) return;
+    if (error != null) {
+      setState(() => _errorText = error);
+      return;
+    }
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isEdit = widget.existing != null;
+    return AlertDialog(
+      title: Text(isEdit ? 'تعديل التصنيف' : 'إضافة تصنيف جديد'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: _nameController,
+              decoration: InputDecoration(
+                labelText: 'اسم التصنيف',
+                hintText: 'مثال: رياضة، هدايا',
+                errorText: _errorText,
+              ),
+              onChanged: (_) => setState(() => _errorText = null),
             ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            description,
-            textAlign: TextAlign.center,
-            // تقليل الحجم إذا كان النص طويلاً
-            style: TextStyle(
-              fontSize: 10,
-              color: color.withValues(alpha: 0.7),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _descController,
+              decoration: const InputDecoration(
+                labelText: 'الوصف (اختياري)',
+                hintText: 'مثال: اشتراك النادي الرياضي',
+              ),
             ),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
+            const SizedBox(height: 16),
+            const Text(
+              'اختر اللون',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: _palette.map((color) {
+                final selected = _selectedColor.toARGB32() == color.toARGB32();
+                return InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () => setState(() => _selectedColor = color),
+                  child: Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: color,
+                      shape: BoxShape.circle,
+                      border: selected
+                          ? Border.all(color: Colors.white, width: 2.5)
+                          : null,
+                      boxShadow: selected
+                          ? [
+                              BoxShadow(
+                                color: color.withValues(alpha: 0.6),
+                                blurRadius: 6,
+                              ),
+                            ]
+                          : null,
+                    ),
+                    child: selected
+                        ? const Icon(Icons.check, color: Colors.white, size: 16)
+                        : null,
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'اختر الأيقونة',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: _iconKeys.map((key) {
+                final selected = _selectedIconKey == key;
+                final iconData = CategoryIcons.resolve(key);
+                return InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => setState(() => _selectedIconKey = key),
+                  child: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? _selectedColor.withValues(alpha: 0.18)
+                          : Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(10),
+                      border: selected
+                          ? Border.all(color: _selectedColor, width: 2)
+                          : null,
+                    ),
+                    child: Icon(
+                      iconData,
+                      size: 20,
+                      color: selected
+                          ? _selectedColor
+                          : Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
+        ),
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('إلغاء'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: Text(isEdit ? 'حفظ' : 'إضافة'),
+        ),
+      ],
     );
   }
 }
