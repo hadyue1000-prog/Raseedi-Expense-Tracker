@@ -253,6 +253,100 @@ void main() {
       expect(engine.estimatedSizeKb, lessThan(100));
     });
 
+    test('politely rejects out-of-scope questions with ZERO hallucination or fake transactions', () {
+      const outOfScopeAr = [
+        'كيف الطقس اليوم؟',
+        'كم الساعة اليوم؟',
+        'ما هي عاصمة اليمن؟',
+        'من هو رئيس فرنسا؟',
+        'مباراة ريال مدريد الساعة 9',
+        'كم يساوي 5 + 5؟',
+        'عمري 22 سنة',
+        'اكتب لي كود بايثون',
+        'ما فائدة القهوة للصحة؟',
+        'كيف أذاكر في الجامعة؟',
+        'أعطني وصفة كبسة',
+        'احكي لي نكتة',
+        'ههههههه',
+        'asdfghjkl',
+        'سنة 2026 جميلة',
+      ];
+
+      for (final prompt in outOfScopeAr) {
+        final reply = engine.respond(prompt, context: ctxAr, now: refNow);
+        expect(
+          reply.parsedTransactions,
+          isEmpty,
+          reason: 'Should NOT parse fake transaction from "$prompt"',
+        );
+        expect(
+          reply.detectedIntent,
+          FinancialIntent.outOfScope,
+          reason: 'Should classify "$prompt" as outOfScope',
+        );
+        expect(reply.text, contains('خارج نطاق'));
+      }
+
+      const outOfScopeEn = [
+        'What is the weather today?',
+        'Who is the president of France?',
+        'Write python code for sorting',
+        'Real Madrid match at 9',
+        'I am 22 years old',
+        'What is the health benefit of coffee?',
+      ];
+
+      for (final prompt in outOfScopeEn) {
+        final reply = engine.respond(prompt, context: ctxEn, now: refNow);
+        expect(
+          reply.parsedTransactions,
+          isEmpty,
+          reason: 'Should NOT parse fake transaction from "$prompt"',
+        );
+        expect(
+          reply.detectedIntent,
+          FinancialIntent.outOfScope,
+          reason: 'Should classify "$prompt" as outOfScope',
+        );
+        expect(reply.text, contains('outside my scope'));
+      }
+    });
+
+    test('handles greetings cleanly and accurately answers recurring overview & terse expenses', () {
+      final hi = engine.respond('مرحبا', context: ctxAr, now: refNow);
+      expect(hi.detectedIntent, FinancialIntent.greetingOrHelp);
+      expect(hi.parsedTransactions, isEmpty);
+
+      // مصروفات مختصرة صحيحة مثل «غداء 1500» أو «قهوة 500» تُقبل بدقة
+      final terse = engine.respond('غداء 1500', context: ctxAr, now: refNow);
+      expect(terse.parsedTransactions.length, 1);
+      expect(terse.parsedTransactions.first.amount, 1500);
+      expect(terse.parsedTransactions.first.category, 'أكل');
+
+      final recCtx = AiFinancialContext(
+        currency: AppCurrency.yer,
+        isArabic: true,
+        selectedMonth: DateTime(2026, 12),
+        monthlyIncome: 50000,
+        monthlyExpense: 12000,
+        totalBalance: 38000,
+        monthlyBudget: 30000,
+        spendingByCategory: const {'أكل': 8000},
+        recentTransactions: const [],
+        expenseCategories: const ['أكل', 'سكن', 'أخرى'],
+        incomeCategories: const ['أخرى'],
+        activeRecurringCount: 2,
+        recurringMonthlyExpenseTotal: 45000,
+      );
+      final recReply = engine.respond(
+        'ما هي عملياتي المتكررة؟',
+        context: recCtx,
+        now: refNow,
+      );
+      expect(recReply.detectedIntent, FinancialIntent.recurringOverview);
+      expect(recReply.text, contains('45,000'));
+    });
+
     test('ParsedTransaction rejects zero, negative, or non-numeric amounts', () {
       expect(
         ParsedTransaction.tryFromJson({'amount': 0}, fallbackId: '1'),

@@ -11,6 +11,7 @@ import '../providers/ai_assistant_provider.dart';
 import '../providers/budget_provider.dart';
 import '../providers/category_provider.dart';
 import '../providers/debt_provider.dart';
+import '../providers/recurring_provider.dart';
 import '../providers/theme_provider.dart';
 import '../providers/transaction_provider.dart';
 import 'add_edit_transaction_screen.dart';
@@ -70,8 +71,13 @@ class _AiChatScreenState extends State<AiChatScreen> {
     final budget = context.read<BudgetProvider>();
     final cats = context.read<CategoryProvider>();
     final debts = context.read<DebtProvider>();
+    final rec = context.read<RecurringProvider>();
     final theme = context.read<ThemeProvider>();
     final month = tx.selectedMonth;
+
+    final recurringExpenseSum = rec.activeRules
+        .where((r) => r.type == TransactionType.expense)
+        .fold<double>(0, (s, r) => s + r.amount);
 
     return AiFinancialContext(
       currency: theme.currency,
@@ -90,6 +96,8 @@ class _AiChatScreenState extends State<AiChatScreen> {
       totalOwedToMe: debts.totalOwedToMe,
       totalOwedByMe: debts.totalOwedByMe,
       activeDebtsCount: debts.activeDebts.length,
+      activeRecurringCount: rec.activeRules.length,
+      recurringMonthlyExpenseTotal: recurringExpenseSum,
     );
   }
 

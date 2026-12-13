@@ -49,7 +49,7 @@ class FinancialTextNormalizer {
     for (final token in tokens) {
       features.add('w:$token');
       final stemmed = _lightStemArabic(token);
-      if (stemmed != token && stemmed.length >= 2) {
+      if (stemmed.length >= 2) {
         features.add('s:$stemmed');
       }
       // ثلاثيات حروف من الكلمة المجرّدة لدعم التصريفات (اتغديت / تغدينا / غداء)

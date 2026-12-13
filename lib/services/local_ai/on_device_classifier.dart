@@ -3,19 +3,23 @@ import 'dart:math' as math;
 import '../../models/transaction_model.dart';
 import 'financial_text_normalizer.dart';
 
-/// نتيجة تنبؤ من المصنّف المحلي مع درجة الثقة (0.0 إلى 1.0).
+/// نتيجة تنبؤ من المصنّف المحلي مع درجة الثقة وهامش التفوق وعدد الكلمات المطابقة فعلياً.
 class ClassificationResult {
   final String label;
   final double confidence;
+  final double margin;
+  final int matchedWordCount;
 
   const ClassificationResult({
     required this.label,
     required this.confidence,
+    this.margin = 0,
+    this.matchedWordCount = 0,
   });
 }
 
 /// مصنّف Multinomial Naive Bayes محلي خفيف يعتمد على الكلمات وثلاثيات الحروف (char 3-grams).
-/// يعمل بالكامل على الجهاز بـ Dart النقي بزمن استجابة < 2ms وحجم ذاكرة لا يتجاوز بضع عشرات كيلوبايت.
+/// يتتبّع عدد الكلمات الحقيقية المطابقة وهامش التفوق لمنع الهلوسة عند النصوص خارج النطاق.
 class MultinomialNaiveBayes {
   final double alpha;
   final Map<String, Map<String, double>> _featureWeights = {};
@@ -32,10 +36,9 @@ class MultinomialNaiveBayes {
 
     final bucket = _featureWeights.putIfAbsent(label, () => <String, double>{});
     for (final f in features) {
-      // نعطي الكلمة الكاملة وزناً أعلى من ثلاثية الحروف لتعزيز الدقة
       final fWeight = f.startsWith('w:')
-          ? weight * 2.2
-          : (f.startsWith('s:') ? weight * 1.5 : weight * 0.6);
+          ? weight * 2.4
+          : (f.startsWith('s:') ? weight * 1.6 : weight * 0.55);
       bucket[f] = (bucket[f] ?? 0) + fWeight;
       _labelTotals[label] = (_labelTotals[label] ?? 0) + fWeight;
       _vocabulary.add(f);
@@ -44,7 +47,7 @@ class MultinomialNaiveBayes {
     _totalDocs += weight;
   }
 
-  /// يتنبأ بأفضل فئة مع درجة ثقة معيارية عبر Softmax.
+  /// يتنبأ بأفضل فئة مع درجة الثقة وهامش التفوق وعدد الكلمات المطابقة فعلياً.
   ClassificationResult? predict(
     String text, {
     Iterable<String>? allowedLabels,
@@ -59,52 +62,63 @@ class MultinomialNaiveBayes {
 
     final vocabSize = math.max(1, _vocabulary.length);
     final logScores = <String, double>{};
+    final wordHitsByLabel = <String, int>{};
     double maxLog = double.negativeInfinity;
 
     for (final label in candidates) {
-      final prior = math.log((_docCounts[label]! + 0.5) / (_totalDocs + 0.5 * candidates.length));
+      final prior = math.log(
+        (_docCounts[label]! + 0.5) / (_totalDocs + 0.5 * candidates.length),
+      );
       final denom = (_labelTotals[label] ?? 0) + alpha * vocabSize;
       final weights = _featureWeights[label]!;
 
       double score = prior;
-      int matched = 0;
+      int wordHits = 0;
+      int anyHits = 0;
+
       for (final f in features) {
         final count = weights[f] ?? 0;
-        if (count > 0) matched++;
+        if (count > 0) {
+          anyHits++;
+          if (f.startsWith('w:') || f.startsWith('s:')) {
+            wordHits++;
+          }
+        }
         score += math.log((count + alpha) / denom);
       }
 
-      // إذا لم تتطابق أي ميزة مع هذه الفئة نخفّض درجتها
-      if (matched == 0) score -= 4.0;
+      if (anyHits == 0) score -= 5.0;
+      if (wordHits == 0) score -= 2.0;
 
       logScores[label] = score;
+      wordHitsByLabel[label] = wordHits;
       if (score > maxLog) maxLog = score;
     }
 
-    // حساب Softmax لاستخراج درجة ثقة مفهومة بين 0 و 1
+    // ترتيب النتائج لحساب Softmax + هامش التفوق بين أفضل نتيجتين
+    final sorted = logScores.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+
     double sumExp = 0;
-    final expScores = <String, double>{};
-    for (final entry in logScores.entries) {
-      final v = math.exp(entry.value - maxLog);
-      expScores[entry.key] = v;
-      sumExp += v;
+    for (final entry in sorted) {
+      sumExp += math.exp(entry.value - maxLog);
     }
 
-    String bestLabel = candidates.first;
-    double bestProb = -1;
-    for (final entry in expScores.entries) {
-      final p = sumExp > 0 ? entry.value / sumExp : 0.0;
-      if (p > bestProb) {
-        bestProb = p;
-        bestLabel = entry.key;
-      }
-    }
+    final best = sorted.first;
+    final bestProb = sumExp > 0 ? math.exp(best.value - maxLog) / sumExp : 0.0;
+    final margin =
+        sorted.length > 1 ? (best.value - sorted[1].value) : 10.0;
 
-    return ClassificationResult(label: bestLabel, confidence: bestProb);
+    return ClassificationResult(
+      label: best.key,
+      confidence: bestProb,
+      margin: margin,
+      matchedWordCount: wordHitsByLabel[best.key] ?? 0,
+    );
   }
 }
 
-/// النوايا المالية المدعومة في محرك رصيدي المحلي الذكي.
+/// النوايا المالية المدعومة في محرك رصيدي المحلي الذكي + نية «خارج النطاق» لمنع الهلوسة.
 enum FinancialIntent {
   monthlySummary,
   topCategories,
@@ -117,10 +131,12 @@ enum FinancialIntent {
   incomeAnalysis,
   balanceCheck,
   debtsOverview,
+  recurringOverview,
   greetingOrHelp,
+  outOfScope,
 }
 
-/// نموذج تصنيف نوايا الأسئلة المالية المدرّب مسبقاً (عربي يمني/خليجي/فصيح + إنجليزي).
+/// نموذج تصنيف نوايا الأسئلة المالية المدرّب مسبقاً مع بوابة صارمة ضد الهلوسة والأسئلة خارج السياق.
 class OnDeviceIntentModel {
   final MultinomialNaiveBayes _nb = MultinomialNaiveBayes(alpha: 0.4);
 
@@ -128,22 +144,68 @@ class OnDeviceIntentModel {
     _trainBaseCorpus();
   }
 
+  /// كلمات وعبارات تدل بوضوح على أن السؤال خارج الإطار المالي لتطبيق رصيدي.
+  static final RegExp _explicitOutOfScopeRegex = RegExp(
+    r'(?:^|\s)('
+    // طقس، وقت، تاريخ
+    r'الطقس|الجو|مطر|درجه الحراره|حراره الجو|الساعه|كم الساعه|كم التاريخ|weather|temperature|forecast|what time|'
+    // سياسة، جغرافيا، تاريخ عام
+    r'رئيس|ملك|وزير|حرب|عاصمه|دوله|قاره|سكان|تاريخ العالم|president|capital of|country|war|politics|'
+    // رياضة وأندية (بما فيها ريال مدريد حتى لا يختلط بعملة الريال!)
+    r'ريال مدريد|برشلونه|ميسي|رونالدو|كوره|كره القدم|مباراه|دوري|بطوله|football|soccer|match|barcelona|real madrid|'
+    // برمجة وتقنية عامة
+    r'كود|بايثون|جافا|سي بلس|برمجه|خوارزميه|ذكاء اصطناعي عام|python|javascript|html|css|sql|algorithm|write code|'
+    // طبخ ووصفات وصحة عامة
+    r'وصفه|طبخ|كبسه|مندي طريقه|فائده|فوائد|اضرار|مرض|صداع|دواء لل|علاج|recipe|cook|health benefits|symptoms|'
+    // رياضيات عامة وأدب وترجمة وترفيه
+    r'كم يساوي|احسب لي ناتج|اضرب|اقسم|معادله|ترجم|ترجمه|نكته|قصه|قصيده|شعر|اغنيه|فيلم|مسلسل|'
+    r'translate|joke|story|poem|movie|song|solve|calculate \d|'
+    // أسئلة معرفية عامة
+    r'من هو|من هي|من اخترع|متي تاسس|ايش معني|ما معني|كيف اذاكر|مذاكره|who is|who invented|what is the meaning'
+    r')(?=$|\s)',
+    caseSensitive: false,
+  );
+
+  /// كلمات وعبارات مالية تدل على أن الرسالة فعلاً ضمن نطاق تطبيق رصيدي.
+  static final RegExp _financialDomainRegex = RegExp(
+    r'('
+    r'مصروف|مصاريف|صرف|صرفت|انفقت|دفعت|انفاق|مبلغ|فلوس|مال|مالي|ماليه|'
+    r'ميزاني|ميزانيه|رصيد|رصيدي|دخل|دخلي|راتب|راتبي|توفير|اوفر|ادخار|'
+    r'فئه|فئات|تصنيف|تصنيفات|عمليه|عمليات|فاتوره|فواتير|ايجار|'
+    r'دين|ديون|سلف|سلفه|مستحق|اقساط|متكرر|متكرره|التزام|التزامات|اشتراك|'
+    r'تقرير|ملخص الشهر|الحد اليومي|اكبر مصروف|اغلي|'
+    r'spend|spent|spending|expense|expenses|budget|balance|income|salary|'
+    r'save|saving|savings|money|cash|cost|debt|debts|loan|loans|owed|'
+    r'recurring|bill|bills|category|categories|transaction|transactions|financial|finance'
+    r')',
+    caseSensitive: false,
+  );
+
+  /// تحيات وطلبات مساعدة صريحة داخل التطبيق.
+  static final RegExp _greetingOrHelpRegex = RegExp(
+    r'^(مرحبا|مرحباً|اهلا|اهلاً|السلام عليكم|وعليكم السلام|هلا|حياك|صباح الخير|مساء الخير|'
+    r'شكرا|شكراً|يسلمو|مشكور|يعطيك العافيه|'
+    r'مساعده|ساعدني|كيف استخدمك|ايش تقدر تسوي|ماذا تستطيع|من انت|شو بتعمل|'
+    r'hi|hello|hey|thanks|thank you|help|what can you do|who are you|good morning|good evening)(?:$|\s)',
+    caseSensitive: false,
+  );
+
   void _trainBaseCorpus() {
     const corpus = <FinancialIntent, List<String>>{
       FinancialIntent.monthlySummary: [
         'حلل مصروفاتي هذا الشهر',
-        'ملخص الشهر',
+        'ملخص الشهر المالي',
         'كيف وضعي المالي',
         'تقرير مصروفاتي الشهري',
         'كم صرفت هذا الشهر',
-        'اجمالي مصروفاتي',
+        'اجمالي مصروفاتي الشهريه',
         'احسب مصاريفي الشهرية',
         'نظرة عامة على مصروفي',
         'تقييم وضعي المالي',
         'analyze my spending this month',
-        'monthly summary',
+        'monthly financial summary',
         'how am i doing financially',
-        'monthly report',
+        'monthly spending report',
         'total spending this month',
         'financial overview',
       ],
@@ -178,7 +240,7 @@ class OnDeviceIntentModel {
         'الحد اليومي للصرف',
         'كم مسموح لي اصرف كل يوم',
         'معدل الصرف اليومي المناسب',
-        'كم يبقى لي في اليوم',
+        'كم يبقى لي في اليوم من الميزانية',
         'how much can i spend per day',
         'daily spending limit',
         'daily allowance remaining',
@@ -193,9 +255,8 @@ class OnDeviceIntentModel {
         'إجمالي صرف القهوة',
         'how much did i spend on food',
         'spending on transport',
-        'how much for internet',
+        'how much spent on internet',
         'total spent on study',
-        'category expenses',
       ],
       FinancialIntent.periodSpending: [
         'كم صرفت اليوم',
@@ -225,14 +286,13 @@ class OnDeviceIntentModel {
         'كيف أوفر فلوسي',
         'أعطني نصائح للتوفير',
         'كيف أقلل مصاريفي',
-        'نصيحة مالية',
+        'نصيحة مالية للتوفير',
         'كيف أتحكم في الصرف',
         'خطة ادخار وتوفير',
         'tips to save money',
-        'how can i save more',
-        'financial advice',
+        'how can i save more money',
+        'financial saving advice',
         'reduce my expenses',
-        'saving tips',
       ],
       FinancialIntent.incomeAnalysis: [
         'كم دخلي هذا الشهر',
@@ -249,7 +309,7 @@ class OnDeviceIntentModel {
         'كم رصيدي الحالي',
         'كم معي فلوس',
         'صافي الرصيد',
-        'المبلغ المتبقي عندي',
+        'المبلغ المتبقي في رصيدي',
         'رصيدي كم الآن',
         'what is my balance',
         'current balance',
@@ -268,23 +328,14 @@ class OnDeviceIntentModel {
         'who owes me money',
         'loans summary',
       ],
-      FinancialIntent.greetingOrHelp: [
-        'مرحبا',
-        'أهلا',
-        'السلام عليكم',
-        'هلا',
-        'صباح الخير',
-        'مساء الخير',
-        'كيف أستخدمك',
-        'مساعدة',
-        'ايش تقدر تسوي',
-        'من أنت',
-        'hello',
-        'hi',
-        'hey',
-        'help',
-        'what can you do',
-        'who are you',
+      FinancialIntent.recurringOverview: [
+        'ما هي عملياتي المتكررة',
+        'التزاماتي الشهرية المتكررة',
+        'كم فواتيري الثابتة',
+        'قائمة الاشتراكات المتكررة',
+        'what are my recurring transactions',
+        'my recurring bills and subscriptions',
+        'monthly fixed expenses',
       ],
     };
 
@@ -295,32 +346,96 @@ class OnDeviceIntentModel {
     }
   }
 
+  /// يصنّف نية السؤال بدقة عالية، ويرجع `outOfScope` لأي سؤال خارج الإطار المالي للتطبيق.
   ClassificationResult predictIntent(String userText) {
     final norm = FinancialTextNormalizer.normalize(userText);
+    if (norm.isEmpty) {
+      return const ClassificationResult(
+        label: 'outOfScope',
+        confidence: 1.0,
+      );
+    }
 
-    // قواعد تعزيز عالية الدقة للأسئلة الواضحة جداً
-    if (RegExp(r'(?:^|\s)(اليوم|امس|البارح|الاسبوع|today|yesterday|week)(?:$|\s)')
+    // 1. بوابة صريحة للأسئلة خارج نطاق التطبيق (طقس، سياسة، رياضة، برمجة، طبخ، رياضيات، ساعة...)
+    if (_explicitOutOfScopeRegex.hasMatch(norm)) {
+      return const ClassificationResult(
+        label: 'outOfScope',
+        confidence: 0.99,
+      );
+    }
+
+    // 2. التحيات أو طلبات المساعدة القصيرة الواضحة (مثل «مرحباً»، «مساعدة»، «ماذا تستطيع فعله؟»)
+    final wordCount = norm.split(' ').where((w) => w.isNotEmpty).length;
+    if (_greetingOrHelpRegex.hasMatch(norm) &&
+        !_financialDomainRegex.hasMatch(norm) &&
+        wordCount <= 6) {
+      return const ClassificationResult(
+        label: 'greetingOrHelp',
+        confidence: 0.95,
+        matchedWordCount: 1,
+      );
+    }
+
+    // 3. بوابة النطاق المالي الإلزامية: أي رسالة ليس فيها أي مؤشر مالي تُرفض كـ outOfScope فوراً!
+    if (!_financialDomainRegex.hasMatch(norm)) {
+      return const ClassificationResult(
+        label: 'outOfScope',
+        confidence: 0.95,
+      );
+    }
+
+    // 4. قواعد عالية الدقة للأسئلة المالية الشائعة (تتطلب مؤشراً مالياً صريحاً مع الفترة/النوع)
+    if (RegExp(r'(?:^|\s)(اليوم|امس|البارح|البارحه|الاسبوع|اسبوع|today|yesterday|week)(?:$|\s)')
             .hasMatch(norm) &&
-        RegExp(r'(كم|صرف|مصاريف|spend|spent|expense)').hasMatch(norm)) {
+        RegExp(r'(صرف|مصاريف|مصروف|انفقت|دفعت|عمليات|spend|spent|expense|paid|transactions)')
+            .hasMatch(norm)) {
       return const ClassificationResult(
         label: 'periodSpending',
-        confidence: 0.96,
+        confidence: 0.97,
+        margin: 5.0,
+        matchedWordCount: 2,
       );
     }
 
     if (RegExp(r'(يومي|باليوم|كل يوم|في اليوم|per day|daily)').hasMatch(norm) &&
-        RegExp(r'(كم|اقدر|اصرف|حد|مسموح|spend|allowance|limit)').hasMatch(norm)) {
+        RegExp(r'(اصرف|صرف|ميزان|حد|مسموح|يبقي|spend|budget|allowance|limit)')
+            .hasMatch(norm)) {
       return const ClassificationResult(
         label: 'dailyAllowance',
-        confidence: 0.96,
+        confidence: 0.97,
+        margin: 5.0,
+        matchedWordCount: 2,
       );
     }
 
-    final result = _nb.predict(userText);
-    if (result == null) {
+    if (RegExp(r'(دين|ديون|سلف|سلفه|مستحق|عند الناس|عندي فلوس|debt|debts|loan|loans|owes|owe)')
+        .hasMatch(norm)) {
       return const ClassificationResult(
-        label: 'greetingOrHelp',
-        confidence: 0.3,
+        label: 'debtsOverview',
+        confidence: 0.96,
+        margin: 5.0,
+        matchedWordCount: 1,
+      );
+    }
+
+    if (RegExp(r'(متكرر|متكرره|التزامات|ثابته|اشتراكات|recurring|subscriptions|fixed)')
+        .hasMatch(norm)) {
+      return const ClassificationResult(
+        label: 'recurringOverview',
+        confidence: 0.95,
+        margin: 5.0,
+        matchedWordCount: 1,
+      );
+    }
+
+    // 5. التصنيف الإحصائي مع عتبة ثقة ومطابقة كلمات فعلية لمنع التخمين العشوائي
+    final result = _nb.predict(userText);
+    if (result == null ||
+        result.matchedWordCount == 0 ||
+        (result.confidence < 0.42 && result.margin < 0.7)) {
+      return const ClassificationResult(
+        label: 'outOfScope',
+        confidence: 0.85,
       );
     }
     return result;
@@ -329,7 +444,7 @@ class OnDeviceIntentModel {
   FinancialIntent parseIntentEnum(String name) {
     return FinancialIntent.values.firstWhere(
       (e) => e.name == name,
-      orElse: () => FinancialIntent.monthlySummary,
+      orElse: () => FinancialIntent.outOfScope,
     );
   }
 }
@@ -485,7 +600,6 @@ class OnDeviceCategoryModel {
       }
     }
 
-    // عبارات إضافية مميزة لتحديد نوع العملية (دخل مقابل مصروف)
     for (final s in const [
       'صرفت دفعت اشتريت شريت حسابي تكلفة فاتورة خسرت طلبت أخذت',
       'spent paid bought purchased cost bill ordered',
@@ -538,7 +652,6 @@ class OnDeviceCategoryModel {
       }
     }
 
-    // تحديث فوري للمصنّف في الذاكرة
     _typeNb.train(tx.type.name, combined, weight: _personalLearningWeight * 0.6);
     if (tx.type == TransactionType.income) {
       _incomeNb.train(tx.category, combined, weight: _personalLearningWeight);
@@ -547,7 +660,6 @@ class OnDeviceCategoryModel {
     }
   }
 
-  /// تحميل الذاكرة الشخصية المحفوظة للمستخدم (إن وجدت).
   void importPersonalMemory(List<dynamic> rawList) {
     _personalExamples.clear();
     for (final item in rawList) {
@@ -559,7 +671,6 @@ class OnDeviceCategoryModel {
     _rebuildModels();
   }
 
-  /// تصدير الذاكرة الشخصية بصيغة JSON مدمجة لحفظها محلياً.
   List<Map<String, dynamic>> exportPersonalMemory() =>
       _personalExamples.map((e) => e.toJson()).toList();
 
@@ -568,7 +679,6 @@ class OnDeviceCategoryModel {
     _rebuildModels();
   }
 
-  /// يتنبأ بنوع العملية (دخل أو مصروف) باستخدام المؤشرات اللغوية + المصنّف الإحصائي.
   TransactionType predictType(String text) {
     final norm = FinancialTextNormalizer.normalize(text);
     const strongIncomeCues = [
@@ -630,13 +740,13 @@ class OnDeviceCategoryModel {
     final pred = _typeNb.predict(text);
     if (pred != null &&
         pred.label == TransactionType.income.name &&
-        pred.confidence >= 0.65) {
+        pred.confidence >= 0.65 &&
+        pred.matchedWordCount > 0) {
       return TransactionType.income;
     }
     return TransactionType.expense;
   }
 
-  /// يتنبأ بالتصنيف الأنسب مع درجة ثقة، ويدعم التصنيفات المخصصة والتعلّم الشخصي.
   ClassificationResult predictCategory(
     String text, {
     required TransactionType type,
@@ -652,11 +762,16 @@ class OnDeviceCategoryModel {
       if (cat == 'أخرى') continue;
       final normCat = FinancialTextNormalizer.normalize(cat);
       if (normCat.length >= 2 && norm.contains(normCat)) {
-        return ClassificationResult(label: cat, confidence: 0.96);
+        return ClassificationResult(
+          label: cat,
+          confidence: 0.96,
+          margin: 5.0,
+          matchedWordCount: 1,
+        );
       }
     }
 
-    // 2. مطابقة تامة أو شبه تامة مع الذاكرة الشخصية المتعلّمة من المستخدم
+    // 2. مطابقة مع الذاكرة الشخصية المتعلّمة من المستخدم
     for (final ex in _personalExamples.reversed) {
       if (ex.type != type) continue;
       if (availableCategories.isNotEmpty &&
@@ -665,7 +780,12 @@ class OnDeviceCategoryModel {
       }
       final exNorm = FinancialTextNormalizer.normalize(ex.text);
       if (exNorm.length >= 2 && (norm == exNorm || norm.contains(exNorm))) {
-        return ClassificationResult(label: ex.category, confidence: 0.95);
+        return ClassificationResult(
+          label: ex.category,
+          confidence: 0.95,
+          margin: 5.0,
+          matchedWordCount: 1,
+        );
       }
     }
 
@@ -674,13 +794,19 @@ class OnDeviceCategoryModel {
     final allowed = availableCategories.isEmpty ? null : availableCategories;
     final prediction = model.predict(text, allowedLabels: allowed);
 
-    if (prediction != null && prediction.confidence >= 0.36) {
+    if (prediction != null &&
+        prediction.matchedWordCount > 0 &&
+        prediction.confidence >= 0.40) {
       return prediction;
     }
 
     final fallback = availableCategories.contains('أخرى')
         ? 'أخرى'
         : (availableCategories.isNotEmpty ? availableCategories.first : 'أخرى');
-    return ClassificationResult(label: fallback, confidence: 0.25);
+    return ClassificationResult(
+      label: fallback,
+      confidence: 0.20,
+      matchedWordCount: 0,
+    );
   }
 }

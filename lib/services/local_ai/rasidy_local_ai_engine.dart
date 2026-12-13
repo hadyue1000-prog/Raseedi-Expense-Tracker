@@ -27,6 +27,8 @@ class AiFinancialContext {
   final double totalOwedToMe;
   final double totalOwedByMe;
   final int activeDebtsCount;
+  final int activeRecurringCount;
+  final double recurringMonthlyExpenseTotal;
 
   const AiFinancialContext({
     required this.currency,
@@ -45,6 +47,8 @@ class AiFinancialContext {
     this.totalOwedToMe = 0,
     this.totalOwedByMe = 0,
     this.activeDebtsCount = 0,
+    this.activeRecurringCount = 0,
+    this.recurringMonthlyExpenseTotal = 0,
   });
 }
 
@@ -134,15 +138,20 @@ class RasidyLocalAiEngine {
       }
     }
 
-    // 2. تصنيف نية السؤال المالي بالمحرك الإحصائي
+    // 2. تصنيف نية السؤال المالي بالمحرك الإحصائي مع حارس صارم ضد الأسئلة خارج النطاق
     final intentPred = _intentModel.predictIntent(trimmed);
     var intent = _intentModel.parseIntentEnum(intentPred.label);
 
-    // إذا ذكر المستخدم اسم تصنيف محدد مع سؤال «كم صرفت على ...» نوجهه مباشرة لتفاصيل التصنيف
-    final mentionedCategory = _findMentionedCategory(trimmed, context);
+    // لا نوجّه لـ categorySpending إلا إذا كان السؤال مالياً فعلاً ويحمل مؤشر سؤال عن الصرف/الميزانية
+    final mentionedCategory =
+        intent != FinancialIntent.outOfScope && _hasSpendingQueryCue(trimmed)
+            ? _findMentionedCategory(trimmed, context)
+            : null;
     if (mentionedCategory != null &&
         intent != FinancialIntent.topCategories &&
-        intent != FinancialIntent.biggestExpenses) {
+        intent != FinancialIntent.biggestExpenses &&
+        intent != FinancialIntent.savingAdvice &&
+        intent != FinancialIntent.periodSpending) {
       intent = FinancialIntent.categorySpending;
     }
 
@@ -160,13 +169,24 @@ class RasidyLocalAiEngine {
       FinancialIntent.incomeAnalysis => _answerIncomeAnalysis(context),
       FinancialIntent.balanceCheck => _answerBalanceCheck(context),
       FinancialIntent.debtsOverview => _answerDebtsOverview(context),
+      FinancialIntent.recurringOverview => _answerRecurringOverview(context),
       FinancialIntent.greetingOrHelp => _answerGreetingOrHelp(context),
+      FinancialIntent.outOfScope => _answerOutOfScope(context),
     };
 
     return LocalAiReply(
       text: replyText,
       detectedIntent: intent,
     );
+  }
+
+  bool _hasSpendingQueryCue(String rawText) {
+    final norm = FinancialTextNormalizer.normalize(rawText);
+    return RegExp(
+      r'(صرف|صرفت|مصاريف|مصروف|دفعت|انفقت|اجمالي|ميزاني|باقي|تفاصيل|كم علي|'
+      r'how much|spent|spending|expense|expenses|budget|total|paid)',
+      caseSensitive: false,
+    ).hasMatch(norm);
   }
 
   bool _looksLikePureQuestion(String rawText) {
@@ -809,6 +829,41 @@ class RasidyLocalAiEngine {
           '• Owed to you: **${_fmt(ctx.totalOwedToMe, ctx)}**\n'
           '• Owed by you: **${_fmt(ctx.totalOwedByMe, ctx)}**\n'
           '• Net position: **${net >= 0 ? '+' : '-'}${_fmt(net.abs(), ctx)}**';
+    }
+  }
+
+  String _answerRecurringOverview(AiFinancialContext ctx) {
+    if (ctx.activeRecurringCount == 0) {
+      return ctx.isArabic
+          ? 'لا توجد عمليات متكررة مفعّلة حالياً. يمكنك إضافة الإيجار أو الراتب أو الاشتراكات من شاشة **العمليات المتكررة** لتُسجَّل تلقائياً.'
+          : 'You have no active recurring rules yet. Add rent, salary, or bills in **Recurring Transactions** to automate them.';
+    }
+    if (ctx.isArabic) {
+      return '🔁 **العمليات المتكررة المفعّلة:** **${ctx.activeRecurringCount}**\n'
+          '• إجمالي الالتزامات الشهرية المقدّرة: **${_fmt(ctx.recurringMonthlyExpenseTotal, ctx)}**\n'
+          'يمكنك مراجعتها أو تعديل مواعيدها من شاشة **العمليات المتكررة**.';
+    } else {
+      return '🔁 **Active Recurring Rules:** **${ctx.activeRecurringCount}**\n'
+          '• Estimated recurring expenses: **${_fmt(ctx.recurringMonthlyExpenseTotal, ctx)}**\n'
+          'Manage schedules anytime from **Recurring Transactions**.';
+    }
+  }
+
+  String _answerOutOfScope(AiFinancialContext ctx) {
+    if (ctx.isArabic) {
+      return 'عذراً، هذا السؤال **خارج نطاق اختصاصي** — أنا مساعد مالي محلي مخصّص فقط لبياناتك داخل تطبيق **رصيدي** ولا أجيب على الأسئلة العامة.\n\n'
+          'أستطيع مساعدتك بدقة في:\n'
+          '• **تسجيل عملية:** «اتغديت بألف وخمسمية وباص بميتين أمس»\n'
+          '• **تحليل الشهر والرصيد:** «حلل مصروفاتي هذا الشهر» أو «كم رصيدي؟»\n'
+          '• **الميزانية والحد اليومي:** «كم باقي من ميزانيتي؟» أو «كم أقدر أصرف يومياً؟»\n'
+          '• **التصنيفات والديون:** «كم صرفت على الأكل؟» أو «كم ديوني؟»';
+    } else {
+      return 'Sorry, that is **outside my scope** — I am an on-device financial assistant dedicated strictly to your **Rasidy** data and do not answer general-knowledge questions.\n\n'
+          'I can accurately help you with:\n'
+          '• **Logging transactions:** "Spent five hundred on lunch and 300 on bus yesterday"\n'
+          '• **Monthly & balance summary:** "Analyze my spending this month" or "What is my balance?"\n'
+          '• **Budget & daily limit:** "How much budget is left?" or "How much can I spend per day?"\n'
+          '• **Categories & debts:** "How much did I spend on food?" or "What are my debts?"';
     }
   }
 
