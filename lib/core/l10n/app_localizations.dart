@@ -27,6 +27,7 @@ class AppLocalizations {
       );
   String get save => _t('حفظ', 'Save');
   String get cancel => _t('إلغاء', 'Cancel');
+  String get close => _t('إغلاق', 'Close');
   String get edit => _t('تعديل', 'Edit');
   String get delete => _t('حذف', 'Delete');
   String get add => _t('إضافة', 'Add');
@@ -308,33 +309,34 @@ class AppLocalizations {
         'هل تريد مسح سجل المحادثة والبدء من جديد؟',
         'Do you want to clear the chat history and start fresh?',
       );
-  String get aiOfflineBanner => _t(
-        'الوضع المحلي مفعّل: يمكنك تسجيل العمليات نصياً بدون إنترنت، أو إضافة اتصال Gemini من الإعدادات للتحليل الذكي.',
-        'Offline Mode: You can log expenses locally without internet, or configure Gemini in Settings for AI insights.',
+  String aiLocalStatusBar(int sizeKb, int learnedCount) => _t(
+        'محرك رصيدي المحلي • بدون إنترنت (~$sizeKb ك.ب${learnedCount > 0 ? ' • تعلّم من $learnedCount عملية' : ''})',
+        'Rasidy Local AI • Offline (~$sizeKb KB${learnedCount > 0 ? ' • Learned $learnedCount items' : ''})',
       );
   String get aiInputHint => _t(
         'اكتب مصروفك أو سؤالك المالي...',
         'Type an expense or ask a financial question...',
       );
   String get send => _t('إرسال', 'Send');
-  String get thinking => _t('جاري التفكير...', 'Thinking...');
-  String get offlineFallbackTag =>
-      _t('تحليل محلي بدون إنترنت', 'Local offline parser');
+  String smartSuggestionLabel(String categoryName) =>
+      _t('اقتراح ذكي: $categoryName', 'Smart pick: $categoryName');
   String get savedTag => _t('تم الحفظ', 'Saved');
   String get savedSuccess => _t('تم حفظ العملية بنجاح', 'Transaction saved');
   List<String> get aiQuickChips => isArabic
       ? const [
-          'اتغديت ب 1500 وباص ب 300',
+          'اتغديت بألف وخمسمية وباص بميتين',
           'حلل مصروفاتي هذا الشهر',
           'وين أكثر شي تروح فلوسي؟',
           'كم أقدر أصرف يومياً؟',
-          'أبوي أعطاني 20000',
+          'كيف أوفر فلوسي؟',
+          'أبوي أعطاني عشرين ألف',
         ]
       : const [
-          'Spent 1500 on lunch and 300 on bus',
+          'Spent five hundred on lunch and 300 on bus',
           'Analyze my spending this month',
           'Where does most of my money go?',
           'How much can I spend per day?',
+          'Tips to save money',
           'Received 20000 allowance',
         ];
 
@@ -395,23 +397,28 @@ class AppLocalizations {
   String get currencyTitle => _t('العملة الافتراضية', 'Default Currency');
 
   String get aiSettingsTitle =>
-      _t('إعدادات اتصال المساعد الذكي', 'AI Assistant Connection');
-  String get aiProxyActive =>
-      _t('متصل عبر خادم وسيط (Proxy)', 'Connected via Backend Proxy');
-  String get aiKeyActive =>
-      _t('متصل بمفتاح شخصي للتطوير', 'Connected with personal dev key');
-  String get aiOfflineMode =>
-      _t('الوضع المحلي بدون إنترنت', 'Offline Local Mode');
+      _t('محرك الذكاء الاصطناعي المحلي', 'On-Device Local AI Engine');
+  String get aiResetMemoryBtn =>
+      _t('إعادة ضبط ذاكرة التعلّم الشخصي', 'Reset Personal AI Learning');
+  String get aiResetMemoryDone =>
+      _t('تم مسح ذاكرة التعلّم الشخصي للمحرك المحلي', 'Local AI personal learning reset');
   String get aiDialogDesc => _t(
-        'للإنتاج، يُنصح بوضع رابط خادم وسيط (Proxy URL). للتجربة الشخصية المحلية يمكنك إدخال مفتاح Gemini هنا (يُحفظ على جهازك فقط).',
-        'For production, use a Backend Proxy URL. For personal local testing you may enter a Gemini API key here (stored on device only).',
+        'محرك رصيدي المحلي مُدمج بالكامل داخل التطبيق (< 100 كيلوبايت) ويعمل على جهازك بنسبة 100% بدون إنترنت وبدون أي خوادم خارجية:',
+        'Rasidy Local AI is built directly into the app (< 100 KB) and runs 100% on-device offline with zero external servers:',
       );
-  String get proxyUrlLabel =>
-      _t('رابط الخادم الوسيط (اختياري)', 'Proxy URL (Optional)');
-  String get geminiKeyLabel =>
-      _t('مفتاح Gemini API (للتطوير الشخصي)', 'Gemini API Key (Personal Dev)');
-  String get aiSettingsSaved =>
-      _t('تم حفظ إعدادات الذكاء الاصطناعي', 'AI settings saved');
+  List<String> get aiLocalCapabilities => isArabic
+      ? const [
+          'فهم الأرقام الكلامية واللهجات (ألف وخمسمية، نص ألف، ميتين، 1.5k)',
+          'التعرف على التواريخ النسبية (أمس، أول أمس، قبل 3 أيام)',
+          'تعلّم ذاتي مستمر من عملياتك وتصنيفاتك المخصصة',
+          'تحليل الشهر، الحد اليومي الآمن، التوقعات، ونصائح توفير مخصصة',
+        ]
+      : const [
+          'Understands spoken Arabic & English numbers (five hundred, 1.5k)',
+          'Extracts relative dates (yesterday, 3 days ago)',
+          'Continuously learns from your transactions & custom categories',
+          'Monthly analysis, safe daily limit, forecasts & saving tips',
+        ];
 
   String get backupTitle =>
       _t('نسخ احتياطي واستعادة (JSON)', 'Backup & Restore (JSON)');

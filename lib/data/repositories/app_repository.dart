@@ -43,8 +43,6 @@ class AppRepository {
   static const _kLanguageCode = 'app_language_code';
   static const _kAccounts = 'app_accounts_v2';
   static const _kActiveUser = 'app_active_user_v2';
-  static const _kAiApiKey = 'app_ai_runtime_key';
-  static const _kAiProxyUrl = 'app_ai_runtime_proxy';
   static const _kSupabaseUrl = 'app_supabase_url';
   static const _kSupabaseAnonKey = 'app_supabase_anon_key';
   static const _kLastSyncedAt = 'app_last_synced_at';
@@ -53,6 +51,7 @@ class AppRepository {
   String _catKey(String userId) => 'u_${userId}_categories_v2';
   String _budgetKey(String userId) => 'u_${userId}_budget_v2';
   String _chatKey(String userId) => 'u_${userId}_chat_v2';
+  String _aiMemKey(String userId) => 'u_${userId}_ai_memory_v1';
 
 
   bool getOnboardingSeen() => _storage.getBool(_kOnboardingSeen) ?? false;
@@ -74,16 +73,6 @@ class AppRepository {
 
   Future<void> setLanguageCode(String code) =>
       _storage.setString(_kLanguageCode, code);
-
-  String getRuntimeApiKey() => _storage.getString(_kAiApiKey) ?? '';
-
-  Future<void> setRuntimeApiKey(String key) =>
-      _storage.setString(_kAiApiKey, key.trim());
-
-  String getRuntimeProxyUrl() => _storage.getString(_kAiProxyUrl) ?? '';
-
-  Future<void> setRuntimeProxyUrl(String url) =>
-      _storage.setString(_kAiProxyUrl, url.trim());
 
   String getSupabaseUrl() => _storage.getString(_kSupabaseUrl) ?? '';
 
@@ -235,6 +224,30 @@ class AppRepository {
     await _storage.setString(_chatKey(userId), encoded);
   }
 
+  // ==================== ذاكرة التعلّم الشخصي للمحرك المحلي ====================
+
+  List<dynamic> loadAiPersonalMemory(String userId) {
+    final raw = _storage.getString(_aiMemKey(userId));
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      return decoded is List ? decoded : const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> saveAiPersonalMemory(
+    String userId,
+    List<Map<String, dynamic>> memory,
+  ) async {
+    await _storage.setString(_aiMemKey(userId), jsonEncode(memory));
+  }
+
+  Future<void> clearAiPersonalMemory(String userId) async {
+    await _storage.remove(_aiMemKey(userId));
+  }
+
   // ==================== النسخ الاحتياطي والاستعادة ====================
 
   String exportUserBackupJson(String userId) {
@@ -294,5 +307,6 @@ class AppRepository {
     await _storage.remove(_catKey(userId));
     await _storage.remove(_budgetKey(userId));
     await _storage.remove(_chatKey(userId));
+    await _storage.remove(_aiMemKey(userId));
   }
 }

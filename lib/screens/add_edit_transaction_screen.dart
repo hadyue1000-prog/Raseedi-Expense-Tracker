@@ -7,6 +7,7 @@ import '../core/utils/currency_formatter.dart';
 import '../core/utils/date_formatter.dart';
 import '../core/utils/validators.dart';
 import '../models/transaction_model.dart';
+import '../providers/ai_assistant_provider.dart';
 import '../providers/category_provider.dart';
 import '../providers/theme_provider.dart';
 import '../providers/transaction_provider.dart';
@@ -21,6 +22,7 @@ class AddEditTransactionScreen extends StatefulWidget {
   final double? prefilledAmount;
   final String? prefilledCategory;
   final String? prefilledNote;
+  final DateTime? prefilledDate;
 
   const AddEditTransactionScreen({
     super.key,
@@ -30,6 +32,7 @@ class AddEditTransactionScreen extends StatefulWidget {
     this.prefilledAmount,
     this.prefilledCategory,
     this.prefilledNote,
+    this.prefilledDate,
   });
 
   bool get isEditing => existingTransaction != null;
@@ -65,7 +68,7 @@ class _AddEditTransactionScreenState extends State<AddEditTransactionScreen> {
       _noteController.text = existing.note;
     } else {
       _type = widget.initialType;
-      _selectedDate = DateTime.now();
+      _selectedDate = widget.prefilledDate ?? DateTime.now();
       _selectedCategory = widget.prefilledCategory;
       if (widget.prefilledTitle != null) {
         _titleController.text = widget.prefilledTitle!;
@@ -79,10 +82,16 @@ class _AddEditTransactionScreenState extends State<AddEditTransactionScreen> {
         _noteController.text = widget.prefilledNote!;
       }
     }
+    _titleController.addListener(_onTitleChanged);
+  }
+
+  void _onTitleChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    _titleController.removeListener(_onTitleChanged);
     _titleController.dispose();
     _amountController.dispose();
     _noteController.dispose();
@@ -146,11 +155,13 @@ class _AddEditTransactionScreenState extends State<AddEditTransactionScreen> {
     );
 
     final transProvider = context.read<TransactionProvider>();
+    final aiProvider = context.read<AiAssistantProvider>();
     if (widget.isEditing) {
       await transProvider.updateTransaction(tx);
     } else {
       await transProvider.addTransaction(tx);
     }
+    await aiProvider.learnFromTransaction(tx);
     transProvider.setSelectedMonth(tx.date);
 
     if (!mounted) return;
@@ -192,6 +203,22 @@ class _AddEditTransactionScreenState extends State<AddEditTransactionScreen> {
     final isIncome = _type == TransactionType.income;
     final accentColor =
         isIncome ? AppTheme.incomeColor : AppTheme.expenseColor;
+
+    // اقتراح تصنيف ذكي فوري من المحرك المحلي أثناء كتابة العنوان
+    String? smartSuggestion;
+    final typedTitle = _titleController.text.trim();
+    if (typedTitle.length >= 2) {
+      final pred = context.read<AiAssistantProvider>().suggestCategory(
+            typedTitle,
+            type: _type,
+            availableCategories: categoryNames,
+          );
+      if (pred.confidence >= 0.55 &&
+          pred.label != effectiveCategory &&
+          categoryNames.contains(pred.label)) {
+        smartSuggestion = pred.label;
+      }
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -256,12 +283,35 @@ class _AddEditTransactionScreenState extends State<AddEditTransactionScreen> {
                 textInputAction: TextInputAction.next,
               ),
               const SizedBox(height: 16),
-              Text(
-                isIncome ? l10n.incomeSource : l10n.category,
-                style: Theme.of(context)
-                    .textTheme
-                    .bodyMedium
-                    ?.copyWith(fontWeight: FontWeight.w600),
+              Row(
+                children: [
+                  Text(
+                    isIncome ? l10n.incomeSource : l10n.category,
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodyMedium
+                        ?.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                  const Spacer(),
+                  if (smartSuggestion != null)
+                    ActionChip(
+                      visualDensity: VisualDensity.compact,
+                      avatar: const Icon(
+                        Icons.auto_awesome,
+                        size: 15,
+                        color: AppTheme.primaryColor,
+                      ),
+                      label: Text(
+                        l10n.smartSuggestionLabel(
+                          l10n.localizeCategoryName(smartSuggestion),
+                        ),
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      onPressed: () {
+                        setState(() => _selectedCategory = smartSuggestion);
+                      },
+                    ),
+                ],
               ),
               const SizedBox(height: 8),
               Wrap(

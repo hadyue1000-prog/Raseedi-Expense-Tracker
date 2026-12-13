@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import '../config/api_config.dart';
 import '../config/app_theme.dart';
 import '../config/supabase_config.dart';
 import '../core/l10n/app_localizations.dart';
@@ -9,6 +8,7 @@ import '../core/utils/currency_formatter.dart';
 import '../core/utils/date_formatter.dart';
 import '../core/utils/session_helper.dart';
 import '../data/repositories/app_repository.dart';
+import '../providers/ai_assistant_provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/theme_provider.dart';
 import 'budget_screen.dart';
@@ -175,18 +175,17 @@ class SettingsScreen extends StatelessWidget {
           ListTile(
             leading: const CircleAvatar(
               backgroundColor: Color(0xFF00897B),
-              child: Icon(Icons.auto_awesome, color: Colors.white, size: 20),
+              child: Icon(Icons.memory_rounded, color: Colors.white, size: 20),
             ),
             title: Text(l10n.aiSettingsTitle),
             subtitle: Text(
-              ApiConfig.useProxy
-                  ? l10n.aiProxyActive
-                  : (ApiConfig.isApiKeySet
-                      ? l10n.aiKeyActive
-                      : l10n.aiOfflineMode),
+              l10n.aiLocalStatusBar(
+                context.watch<AiAssistantProvider>().localModelSizeKb,
+                context.watch<AiAssistantProvider>().learnedExamplesCount,
+              ),
             ),
             trailing: const Icon(Icons.navigate_next),
-            onTap: () => _openAiSettingsDialog(context),
+            onTap: () => _openLocalAiDialog(context),
           ),
           const Divider(indent: 72),
           ListTile(
@@ -387,10 +386,10 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  Future<void> _openAiSettingsDialog(BuildContext context) async {
+  Future<void> _openLocalAiDialog(BuildContext context) async {
     await showDialog<void>(
       context: context,
-      builder: (_) => const _AiCredentialsDialog(),
+      builder: (_) => const _LocalAiInfoDialog(),
     );
   }
 
@@ -616,35 +615,14 @@ class _CloudCredentialsDialogState extends State<_CloudCredentialsDialog> {
   }
 }
 
-class _AiCredentialsDialog extends StatefulWidget {
-  const _AiCredentialsDialog();
-
-  @override
-  State<_AiCredentialsDialog> createState() => _AiCredentialsDialogState();
-}
-
-class _AiCredentialsDialogState extends State<_AiCredentialsDialog> {
-  final _proxyController = TextEditingController();
-  final _apiKeyController = TextEditingController();
-
-  @override
-  void initState() {
-    super.initState();
-    final theme = context.read<ThemeProvider>();
-    _proxyController.text = theme.runtimeProxyUrl;
-    _apiKeyController.text = theme.runtimeApiKey;
-  }
-
-  @override
-  void dispose() {
-    _proxyController.dispose();
-    _apiKeyController.dispose();
-    super.dispose();
-  }
+class _LocalAiInfoDialog extends StatelessWidget {
+  const _LocalAiInfoDialog();
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final aiProvider = context.watch<AiAssistantProvider>();
+
     return AlertDialog(
       title: Text(l10n.aiSettingsTitle),
       content: SingleChildScrollView(
@@ -652,50 +630,85 @@ class _AiCredentialsDialogState extends State<_AiCredentialsDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(l10n.aiDialogDesc, style: const TextStyle(fontSize: 12)),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _proxyController,
-              textDirection: TextDirection.ltr,
-              decoration: InputDecoration(
-                labelText: l10n.proxyUrlLabel,
-                hintText: 'https://your-proxy.workers.dev',
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppTheme.primaryColor.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.memory_rounded,
+                    color: AppTheme.primaryColor,
+                    size: 22,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      l10n.aiLocalStatusBar(
+                        aiProvider.localModelSizeKb,
+                        aiProvider.learnedExamplesCount,
+                      ),
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 12),
-            TextField(
-              controller: _apiKeyController,
-              obscureText: true,
-              textDirection: TextDirection.ltr,
-              decoration: InputDecoration(
-                labelText: l10n.geminiKeyLabel,
-                hintText: 'AIza...',
+            Text(
+              l10n.aiDialogDesc,
+              style: const TextStyle(fontSize: 13, height: 1.5),
+            ),
+            const SizedBox(height: 12),
+            ...l10n.aiLocalCapabilities.map(
+              (cap) => Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.check_circle_outline,
+                      size: 16,
+                      color: AppTheme.incomeColor,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(cap, style: const TextStyle(fontSize: 12.5)),
+                    ),
+                  ],
+                ),
               ),
             ),
+            if (aiProvider.learnedExamplesCount > 0) ...[
+              const Divider(height: 20),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    await aiProvider.resetLocalLearning();
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(l10n.aiResetMemoryDone)),
+                    );
+                  },
+                  icon: const Icon(Icons.restart_alt, size: 18),
+                  label: Text(l10n.aiResetMemoryBtn),
+                ),
+              ),
+            ],
           ],
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(l10n.cancel),
-        ),
         FilledButton(
-          onPressed: () async {
-            await context.read<ThemeProvider>().saveAiSettings(
-                  apiKey: _apiKeyController.text,
-                  proxyUrl: _proxyController.text,
-                );
-            if (!context.mounted) return;
-            Navigator.pop(context);
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                backgroundColor: AppTheme.incomeColor,
-                content: Text(l10n.aiSettingsSaved),
-              ),
-            );
-          },
-          child: Text(l10n.save),
+          onPressed: () => Navigator.pop(context),
+          child: Text(l10n.close),
         ),
       ],
     );

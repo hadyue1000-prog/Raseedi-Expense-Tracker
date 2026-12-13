@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 import '../config/app_theme.dart';
 import '../core/l10n/app_localizations.dart';
 import '../core/utils/currency_formatter.dart';
+import '../core/utils/date_formatter.dart';
 import '../models/chat_message.dart';
 import '../models/transaction_model.dart';
 import '../providers/ai_assistant_provider.dart';
@@ -79,7 +80,9 @@ class _AiChatScreenState extends State<AiChatScreen> {
       totalBalance: tx.getBalance(),
       monthlyBudget: budget.monthlyBudget,
       spendingByCategory: tx.getExpenseByCategory(month),
+      categoryBudgets: budget.categoryLimits,
       recentTransactions: tx.getTransactionsForMonth(month),
+      allTransactions: tx.transactions,
       expenseCategories: cats.categoryNamesForType(TransactionType.expense),
       incomeCategories: cats.categoryNamesForType(TransactionType.income),
     );
@@ -103,13 +106,14 @@ class _AiChatScreenState extends State<AiChatScreen> {
       category: item.category,
       note: item.note,
       type: item.type,
-      date: DateTime.now(),
+      date: item.date ?? DateTime.now(),
     );
 
     final transProvider = context.read<TransactionProvider>();
     final aiProvider = context.read<AiAssistantProvider>();
 
     await transProvider.addTransaction(tx);
+    await aiProvider.learnFromTransaction(tx);
     await aiProvider.markTransactionAsSaved(
       messageId: messageId,
       parsedTransactionId: item.id,
@@ -137,6 +141,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
           prefilledAmount: item.amount,
           prefilledCategory: item.category,
           prefilledNote: item.note,
+          prefilledDate: item.date,
         ),
       ),
     );
@@ -203,24 +208,34 @@ class _AiChatScreenState extends State<AiChatScreen> {
       ),
       body: Column(
         children: [
-          if (!aiProvider.isAiConfigured)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              color: AppTheme.warningColor.withValues(alpha: 0.14),
-              child: Row(
-                children: [
-                  const Icon(Icons.offline_bolt, color: AppTheme.warningColor),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      l10n.aiOfflineBanner,
-                      style: const TextStyle(fontSize: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            color: AppTheme.primaryColor.withValues(alpha: 0.10),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.memory_rounded,
+                  color: AppTheme.primaryColor,
+                  size: 18,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    l10n.aiLocalStatusBar(
+                      aiProvider.localModelSizeKb,
+                      aiProvider.learnedExamplesCount,
+                    ),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: theme.colorScheme.primary,
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
+          ),
           Expanded(
             child: ListView.builder(
               controller: _scrollController,
@@ -228,18 +243,10 @@ class _AiChatScreenState extends State<AiChatScreen> {
               itemCount: aiProvider.messages.length,
               itemBuilder: (context, index) {
                 final message = aiProvider.messages[index];
-                final isLast = index == aiProvider.messages.length - 1;
-                final showTyping = !message.isUser &&
-                    message.text.isEmpty &&
-                    aiProvider.isLoading &&
-                    isLast;
 
                 return _MessageBubble(
                   message: message,
                   currency: currency,
-                  showTyping: showTyping,
-                  isLoading: aiProvider.isLoading,
-                  onRetry: aiProvider.retryLastMessage,
                   onSaveTransaction: (tx) =>
                       _saveParsedTransaction(message.id, tx),
                   onEditTransaction: (tx) => _editAndSaveParsed(message.id, tx),
@@ -328,25 +335,18 @@ class _AiChatScreenState extends State<AiChatScreen> {
 class _MessageBubble extends StatelessWidget {
   final ChatMessage message;
   final AppCurrency currency;
-  final bool showTyping;
-  final bool isLoading;
-  final VoidCallback onRetry;
   final ValueChanged<ParsedTransaction> onSaveTransaction;
   final ValueChanged<ParsedTransaction> onEditTransaction;
 
   const _MessageBubble({
     required this.message,
     required this.currency,
-    required this.showTyping,
-    required this.isLoading,
-    required this.onRetry,
     required this.onSaveTransaction,
     required this.onEditTransaction,
   });
 
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
     final theme = Theme.of(context);
     final isUser = message.isUser;
 
@@ -380,67 +380,10 @@ class _MessageBubble extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (message.isOfflineFallback)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.offline_bolt,
-                      size: 14,
-                      color: theme.colorScheme.primary,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      l10n.offlineFallbackTag,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: theme.colorScheme.primary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            if (showTyping)
-              _TypingIndicator(label: l10n.thinking)
-            else if (message.hasFailed)
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.error_outline,
-                        color: AppTheme.expenseColor,
-                        size: 18,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          message.text,
-                          style: const TextStyle(
-                            color: AppTheme.expenseColor,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  OutlinedButton.icon(
-                    onPressed: isLoading ? null : onRetry,
-                    icon: const Icon(Icons.refresh, size: 16),
-                    label: Text(l10n.retry),
-                  ),
-                ],
-              )
-            else
-              _FormattedMessageText(
-                text: message.text,
-                color: isUser ? Colors.white : theme.colorScheme.onSurface,
-              ),
+            _FormattedMessageText(
+              text: message.text,
+              color: isUser ? Colors.white : theme.colorScheme.onSurface,
+            ),
             if (message.parsedTransactions.isNotEmpty) ...[
               const SizedBox(height: 12),
               ...message.parsedTransactions.map(
@@ -519,7 +462,8 @@ class _ParsedTransactionCard extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            '${l10n.category}: ${l10n.localizeCategoryName(item.category)} • ${isIncome ? l10n.income : l10n.expense}',
+            '${l10n.category}: ${l10n.localizeCategoryName(item.category)} • ${isIncome ? l10n.income : l10n.expense}'
+            '${item.date != null ? ' • ${DateFormatter.formatDayGroupHeader(item.date!, isArabic: l10n.isArabic)}' : ''}',
             style: TextStyle(
               fontSize: 12,
               color: theme.colorScheme.onSurfaceVariant,
@@ -624,37 +568,6 @@ class _FormattedMessageText extends StatelessWidget {
         style: TextStyle(color: color, fontSize: 14.5, height: 1.55),
         children: spans,
       ),
-    );
-  }
-}
-
-class _TypingIndicator extends StatelessWidget {
-  final String label;
-
-  const _TypingIndicator({required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox(
-          width: 16,
-          height: 16,
-          child: CircularProgressIndicator(
-            strokeWidth: 2,
-            color: Theme.of(context).colorScheme.primary,
-          ),
-        ),
-        const SizedBox(width: 10),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 13,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-        ),
-      ],
     );
   }
 }

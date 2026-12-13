@@ -13,7 +13,6 @@ import 'providers/category_provider.dart';
 import 'providers/theme_provider.dart';
 import 'providers/transaction_provider.dart';
 import 'screens/splash_screen.dart';
-import 'services/ai_service.dart';
 import 'services/cloud_sync_service.dart';
 
 Future<void> main() async {
@@ -33,14 +32,14 @@ Future<void> main() async {
 
 class RasidiApp extends StatelessWidget {
   final AppRepository repository;
-  final AiService? aiService;
+  final RasidyLocalAiEngine? localAiEngine;
   final CloudSyncService? cloudSyncService;
   final Widget? homeOverride;
 
   const RasidiApp({
     super.key,
     required this.repository,
-    this.aiService,
+    this.localAiEngine,
     this.cloudSyncService,
     this.homeOverride,
   });
@@ -73,7 +72,7 @@ class RasidiApp extends StatelessWidget {
         ChangeNotifierProvider(
           create: (_) => AiAssistantProvider(
             repository,
-            aiService: aiService,
+            localEngine: localAiEngine,
           ),
         ),
       ],

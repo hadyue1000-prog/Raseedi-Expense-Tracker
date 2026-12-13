@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
-import '../config/api_config.dart';
 import '../config/supabase_config.dart';
 import '../core/utils/currency_formatter.dart';
 import '../data/repositories/app_repository.dart';
 
-/// مزوّد الإعدادات العامة (الثيم، اللغة، العملة، حالة المزامنة، إعدادات AI وSupabase).
+/// مزوّد الإعدادات العامة (الثيم، اللغة، العملة، حالة المزامنة، وإعدادات Supabase).
 class ThemeProvider extends ChangeNotifier {
   final AppRepository _repository;
 
@@ -32,8 +31,6 @@ class ThemeProvider extends ChangeNotifier {
   DateTime? get lastSyncedAt => _lastSyncedAt;
   String? get lastSyncError => _lastSyncError;
 
-  String get runtimeApiKey => _repository.getRuntimeApiKey();
-  String get runtimeProxyUrl => _repository.getRuntimeProxyUrl();
   String get runtimeSupabaseUrl => _repository.getSupabaseUrl();
   String get runtimeSupabaseAnonKey => _repository.getSupabaseAnonKey();
 
@@ -50,11 +47,6 @@ class ThemeProvider extends ChangeNotifier {
       'light' => ThemeMode.light,
       _ => ThemeMode.system,
     };
-
-    ApiConfig.setRuntimeCredentials(
-      apiKey: _repository.getRuntimeApiKey(),
-      proxyUrl: _repository.getRuntimeProxyUrl(),
-    );
 
     SupabaseConfig.setRuntimeCredentials(
       url: _repository.getSupabaseUrl(),
@@ -107,16 +99,6 @@ class ThemeProvider extends ChangeNotifier {
     _onboardingSeen = true;
     notifyListeners();
     await _repository.setOnboardingSeen(true);
-  }
-
-  Future<void> saveAiSettings({
-    required String apiKey,
-    required String proxyUrl,
-  }) async {
-    await _repository.setRuntimeApiKey(apiKey);
-    await _repository.setRuntimeProxyUrl(proxyUrl);
-    ApiConfig.setRuntimeCredentials(apiKey: apiKey, proxyUrl: proxyUrl);
-    notifyListeners();
   }
 
   Future<bool> saveSupabaseSettings({

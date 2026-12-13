@@ -1,7 +1,7 @@
 import '../core/utils/currency_formatter.dart';
 import 'transaction_model.dart';
 
-/// عملية مالية مستخرجة من رسالة المستخدم بواسطة المساعد الذكي أو المحلل المحلي.
+/// عملية مالية مستخرجة من رسالة المستخدم بواسطة محرك رصيدي المحلي الذكي.
 class ParsedTransaction {
   final String id;
   final TransactionType type;
@@ -9,6 +9,7 @@ class ParsedTransaction {
   final String category;
   final String title;
   final String note;
+  final DateTime? date;
   final bool isSaved;
 
   const ParsedTransaction({
@@ -18,6 +19,7 @@ class ParsedTransaction {
     required this.category,
     required this.title,
     required this.note,
+    this.date,
     this.isSaved = false,
   });
 
@@ -28,6 +30,7 @@ class ParsedTransaction {
     String? category,
     String? title,
     String? note,
+    DateTime? date,
     bool? isSaved,
   }) {
     return ParsedTransaction(
@@ -37,6 +40,7 @@ class ParsedTransaction {
       category: category ?? this.category,
       title: title ?? this.title,
       note: note ?? this.note,
+      date: date ?? this.date,
       isSaved: isSaved ?? this.isSaved,
     );
   }
@@ -49,11 +53,12 @@ class ParsedTransaction {
       'category': category,
       'title': title,
       'note': note,
+      if (date != null) 'date': date!.toIso8601String(),
       'isSaved': isSaved,
     };
   }
 
-  /// تحليل دفاعي يمنع انهيار TypeError إذا أعاد النموذج المبلغ كنص أو null.
+  /// تحليل دفاعي يمنع انهيار TypeError إذا كان المبلغ نصاً أو null.
   static ParsedTransaction? tryFromJson(
     dynamic raw, {
     required String fallbackId,
@@ -76,12 +81,15 @@ class ParsedTransaction {
     final type = TransactionType.fromString(map['type']?.toString());
     final category = (map['category']?.toString().trim().isNotEmpty ?? false)
         ? map['category'].toString().trim()
-        : (type == TransactionType.income ? 'أخرى' : 'أخرى');
+        : 'أخرى';
     final note = map['note']?.toString().trim() ?? '';
     final rawTitle = map['title']?.toString().trim() ?? '';
     final title = rawTitle.isNotEmpty
         ? rawTitle
         : (note.isNotEmpty ? note : category);
+    final parsedDate = map['date'] != null
+        ? DateTime.tryParse(map['date'].toString())
+        : null;
 
     return ParsedTransaction(
       id: map['id']?.toString().isNotEmpty == true
@@ -92,20 +100,19 @@ class ParsedTransaction {
       category: category,
       title: title,
       note: note,
+      date: parsedDate,
       isSaved: map['isSaved'] == true,
     );
   }
 }
 
-/// نموذج رسالة واحدة في المحادثة مع المساعد المالي.
+/// نموذج رسالة واحدة في المحادثة مع المساعد المالي المحلي.
 class ChatMessage {
   final String id;
   final String text;
   final bool isUser;
   final List<ParsedTransaction> parsedTransactions;
   final DateTime timestamp;
-  final bool hasFailed;
-  final bool isOfflineFallback;
 
   ChatMessage({
     required this.id,
@@ -113,14 +120,10 @@ class ChatMessage {
     required this.isUser,
     this.parsedTransactions = const [],
     DateTime? timestamp,
-    this.hasFailed = false,
-    this.isOfflineFallback = false,
   }) : timestamp = timestamp ?? DateTime.now();
 
   ChatMessage copyWith({
     String? text,
-    bool? hasFailed,
-    bool? isOfflineFallback,
     List<ParsedTransaction>? parsedTransactions,
   }) {
     return ChatMessage(
@@ -129,8 +132,6 @@ class ChatMessage {
       isUser: isUser,
       parsedTransactions: parsedTransactions ?? this.parsedTransactions,
       timestamp: timestamp,
-      hasFailed: hasFailed ?? this.hasFailed,
-      isOfflineFallback: isOfflineFallback ?? this.isOfflineFallback,
     );
   }
 
@@ -142,8 +143,6 @@ class ChatMessage {
       'parsedTransactions':
           parsedTransactions.map((t) => t.toJson()).toList(),
       'timestamp': timestamp.toIso8601String(),
-      'hasFailed': hasFailed,
-      'isOfflineFallback': isOfflineFallback,
     };
   }
 
@@ -168,8 +167,6 @@ class ChatMessage {
       timestamp:
           DateTime.tryParse(json['timestamp']?.toString() ?? '') ??
           DateTime.now(),
-      hasFailed: json['hasFailed'] == true,
-      isOfflineFallback: json['isOfflineFallback'] == true,
     );
   }
 }
