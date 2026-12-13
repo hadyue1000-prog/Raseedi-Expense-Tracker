@@ -1,12 +1,10 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// إعدادات الاتصال بسحابة Supabase.
+/// إعدادات الاتصال المدمجة بسحابة Supabase.
 ///
-/// الأولوية:
-/// 1. القيم المُدخَلة في شاشة الإعدادات (للتجربة أو التخصيص دون إعادة بناء).
-/// 2. القيم المُمرَّرة عبر `--dart-define=SUPABASE_URL=...`
-///    و`--dart-define=SUPABASE_PUBLISHABLE_KEY=...` (أو `SUPABASE_ANON_KEY`).
-/// 3. إعدادات مشروع رصيدي السحابي الافتراضية (المفتاح العام Publishable محمي بـ RLS).
+/// مدمجة مباشرة في الكود (المفتاح العام Publishable محمي بالكامل بسياسات RLS على الخادم)،
+/// مع إمكانية تجاوزها للمطورين عبر `--dart-define=SUPABASE_URL=...`
+/// و`--dart-define=SUPABASE_PUBLISHABLE_KEY=...`.
 class SupabaseConfig {
   SupabaseConfig._();
 
@@ -27,37 +25,22 @@ class SupabaseConfig {
     defaultValue: defaultPublishableKey,
   );
 
-  static String _runtimeUrl = '';
-  static String _runtimeAnonKey = '';
   static bool _initialized = false;
   static SupabaseClient? _client;
 
-  static String get url =>
-      _runtimeUrl.isNotEmpty ? _runtimeUrl : _envUrl.trim();
+  static String get url => _envUrl.trim();
 
-  static String get anonKey {
-    if (_runtimeAnonKey.isNotEmpty) return _runtimeAnonKey;
-    if (_envPublishableKey.trim().isNotEmpty) return _envPublishableKey.trim();
-    return _envAnonKey.trim();
-  }
+  static String get publishableKey =>
+      _envPublishableKey.trim().isNotEmpty
+          ? _envPublishableKey.trim()
+          : _envAnonKey.trim();
 
-  static bool get isConfigured {
-    final u = url;
-    final k = anonKey;
-    return u.startsWith('https://') && k.length > 20;
-  }
+  static bool get isConfigured =>
+      url.startsWith('https://') && publishableKey.length > 20;
 
   static SupabaseClient? get client => _client;
 
-  static void setRuntimeCredentials({
-    required String url,
-    required String anonKey,
-  }) {
-    _runtimeUrl = url.trim();
-    _runtimeAnonKey = anonKey.trim();
-  }
-
-  /// تهيئة Supabase بأمان عند وجود بيانات اتصال صالحة دون إسقاط التطبيق إن غابت.
+  /// تهيئة Supabase بأمان عند تشغيل التطبيق دون إسقاطه عند انقطاع الشبكة.
   static Future<bool> initializeIfConfigured() async {
     if (!isConfigured) {
       _client = null;
@@ -68,14 +51,11 @@ class SupabaseConfig {
       if (!_initialized) {
         await Supabase.initialize(
           url: url,
-          publishableKey: anonKey,
+          publishableKey: publishableKey,
         );
         _initialized = true;
-        _client = Supabase.instance.client;
-      } else {
-        // عند تغيير الرابط أثناء تشغيل التطبيق ننشئ عميلاً محدثاً مباشرة
-        _client = SupabaseClient(url, anonKey);
       }
+      _client = Supabase.instance.client;
       return true;
     } catch (_) {
       _client = null;
@@ -84,8 +64,6 @@ class SupabaseConfig {
   }
 
   static void resetForTesting() {
-    _runtimeUrl = '';
-    _runtimeAnonKey = '';
     _client = null;
   }
 }

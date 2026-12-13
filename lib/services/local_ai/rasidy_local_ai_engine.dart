@@ -24,6 +24,9 @@ class AiFinancialContext {
   final List<TransactionModel> allTransactions;
   final List<String> expenseCategories;
   final List<String> incomeCategories;
+  final double totalOwedToMe;
+  final double totalOwedByMe;
+  final int activeDebtsCount;
 
   const AiFinancialContext({
     required this.currency,
@@ -39,6 +42,9 @@ class AiFinancialContext {
     this.allTransactions = const [],
     required this.expenseCategories,
     required this.incomeCategories,
+    this.totalOwedToMe = 0,
+    this.totalOwedByMe = 0,
+    this.activeDebtsCount = 0,
   });
 }
 
@@ -153,6 +159,7 @@ class RasidyLocalAiEngine {
       FinancialIntent.savingAdvice => _answerSavingAdvice(context, refNow),
       FinancialIntent.incomeAnalysis => _answerIncomeAnalysis(context),
       FinancialIntent.balanceCheck => _answerBalanceCheck(context),
+      FinancialIntent.debtsOverview => _answerDebtsOverview(context),
       FinancialIntent.greetingOrHelp => _answerGreetingOrHelp(context),
     };
 
@@ -780,6 +787,28 @@ class RasidyLocalAiEngine {
       return '💳 **Your Current Total Balance:** **${_fmt(ctx.totalBalance, ctx)}**\n'
           '• This Month Income: **${_fmt(ctx.monthlyIncome, ctx)}**\n'
           '• This Month Expenses: **${_fmt(ctx.monthlyExpense, ctx)}**';
+    }
+  }
+
+  String _answerDebtsOverview(AiFinancialContext ctx) {
+    if (ctx.activeDebtsCount == 0 &&
+        ctx.totalOwedToMe <= 0 &&
+        ctx.totalOwedByMe <= 0) {
+      return ctx.isArabic
+          ? '🎉 ليس لديك أي ديون أو سلف نشطة حالياً! يمكنك إدارتها من شاشة **الديون والسلف**.'
+          : '🎉 You have no active debts or loans right now! You can manage them anytime in **Debts & Loans**.';
+    }
+    final net = ctx.totalOwedToMe - ctx.totalOwedByMe;
+    if (ctx.isArabic) {
+      return '🤝 **ملخص الديون والسلف النشطة (${ctx.activeDebtsCount}):**\n'
+          '• مستحق لك (لـي): **${_fmt(ctx.totalOwedToMe, ctx)}**\n'
+          '• مستحق عليك (علـيّ): **${_fmt(ctx.totalOwedByMe, ctx)}**\n'
+          '• الصافي: **${net >= 0 ? '+' : '-'}${_fmt(net.abs(), ctx)}**';
+    } else {
+      return '🤝 **Active Debts & Loans (${ctx.activeDebtsCount}):**\n'
+          '• Owed to you: **${_fmt(ctx.totalOwedToMe, ctx)}**\n'
+          '• Owed by you: **${_fmt(ctx.totalOwedByMe, ctx)}**\n'
+          '• Net position: **${net >= 0 ? '+' : '-'}${_fmt(net.abs(), ctx)}**';
     }
   }
 

@@ -9,6 +9,7 @@ import '../providers/theme_provider.dart';
 import 'login_screen.dart';
 import 'main_shell_screen.dart';
 import 'onboarding_screen.dart';
+import 'pin_lock_screen.dart';
 
 class SplashScreen extends StatefulWidget {
   final Duration duration;
@@ -52,7 +53,19 @@ class _SplashScreenState extends State<SplashScreen> {
         authProvider.activeUserId,
         isCloudUser: authProvider.isCloudUser,
       );
-      destination = const MainShellScreen();
+      if (themeProvider.hasPinLock) {
+        destination = PinLockScreen(
+          mode: PinLockMode.verify,
+          onUnlocked: () {
+            Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(builder: (_) => const MainShellScreen()),
+            );
+          },
+        );
+      } else {
+        destination = const MainShellScreen();
+      }
     } else {
       destination = const LoginScreen();
     }

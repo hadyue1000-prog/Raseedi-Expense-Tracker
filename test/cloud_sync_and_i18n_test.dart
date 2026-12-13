@@ -5,7 +5,9 @@ import 'package:rasidy/data/repositories/app_repository.dart';
 import 'package:rasidy/data/repositories/local_storage.dart';
 import 'package:rasidy/main.dart';
 import 'package:rasidy/models/category_model.dart';
+import 'package:rasidy/models/debt_model.dart';
 import 'package:rasidy/models/monthly_budget.dart';
+import 'package:rasidy/models/recurring_rule.dart';
 import 'package:rasidy/models/transaction_model.dart';
 import 'package:rasidy/models/user_model.dart';
 import 'package:rasidy/providers/auth_provider.dart';
@@ -23,8 +25,12 @@ class _FakeCloudSyncService implements CloudSyncService {
   UserModel? _signedInUser;
   final Map<String, TransactionModel> remoteTxs = {};
   final Map<String, CategoryModel> remoteCats = {};
+  final Map<String, DebtModel> remoteDebts = {};
+  final Map<String, RecurringRule> remoteRules = {};
   MonthlyBudget? remoteBudget;
   bool signedOutCalled = false;
+  bool failNextDelete = false;
+  String? lastResetEmail;
 
   @override
   UserModel? get currentCloudUser => _signedInUser;
@@ -64,6 +70,12 @@ class _FakeCloudSyncService implements CloudSyncService {
   }
 
   @override
+  Future<CloudAuthResult> sendPasswordResetEmail(String email) async {
+    lastResetEmail = email;
+    return const CloudAuthResult.ok(null);
+  }
+
+  @override
   Future<void> signOut() async {
     signedOutCalled = true;
     _signedInUser = null;
@@ -84,6 +96,10 @@ class _FakeCloudSyncService implements CloudSyncService {
 
   @override
   Future<void> deleteTransaction(String userId, String txId) async {
+    if (failNextDelete) {
+      failNextDelete = false;
+      throw Exception('offline');
+    }
     remoteTxs.remove(txId);
   }
 
@@ -103,11 +119,33 @@ class _FakeCloudSyncService implements CloudSyncService {
   }
 
   @override
+  Future<void> upsertDebt(String userId, DebtModel debt) async {
+    remoteDebts[debt.id] = debt;
+  }
+
+  @override
+  Future<void> deleteDebt(String userId, String debtId) async {
+    remoteDebts.remove(debtId);
+  }
+
+  @override
+  Future<void> upsertRecurringRule(String userId, RecurringRule rule) async {
+    remoteRules[rule.id] = rule;
+  }
+
+  @override
+  Future<void> deleteRecurringRule(String userId, String ruleId) async {
+    remoteRules.remove(ruleId);
+  }
+
+  @override
   Future<CloudSnapshot> fetchAllUserData(String userId) async {
     return CloudSnapshot(
       transactions: remoteTxs.values.toList(),
       categories: remoteCats.values.toList(),
       budget: remoteBudget,
+      debts: remoteDebts.values.toList(),
+      recurringRules: remoteRules.values.toList(),
     );
   }
 
@@ -118,6 +156,12 @@ class _FakeCloudSyncService implements CloudSyncService {
     }
     for (final c in snapshot.categories.where((c) => c.isCustom)) {
       remoteCats[c.id] = c;
+    }
+    for (final d in snapshot.debts) {
+      remoteDebts[d.id] = d;
+    }
+    for (final r in snapshot.recurringRules) {
+      remoteRules[r.id] = r;
     }
     if (snapshot.budget != null) {
       remoteBudget = snapshot.budget;
@@ -283,8 +327,13 @@ void main() {
       expect(find.textContaining('مهند'), findsNothing);
       expect(find.textContaining('هادي'), findsNothing);
       expect(find.textContaining('محمد عدنان'), findsNothing);
-      expect(find.text('اللغة'), findsOneWidget);
-      expect(find.text('المزامنة السحابية (Supabase)'), findsOneWidget);
+      expect(find.text('المزامنة السحابية'), findsOneWidget);
+      expect(find.text('قفل التطبيق (PIN)'), findsOneWidget);
+      expect(find.text('العمليات المتكررة'), findsOneWidget);
+      expect(find.text('الديون والسلف'), findsOneWidget);
+      // لا يوجد أي حقل يطلب من المستخدم إدخال رابط أو مفتاح Supabase
+      expect(find.textContaining('Anon Key'), findsNothing);
+      expect(find.textContaining('Supabase URL'), findsNothing);
     });
   });
 }

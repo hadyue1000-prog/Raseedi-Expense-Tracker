@@ -7,6 +7,7 @@ import '../core/utils/session_helper.dart';
 import '../models/transaction_model.dart';
 import '../providers/auth_provider.dart';
 import '../providers/budget_provider.dart';
+import '../providers/recurring_provider.dart';
 import '../providers/theme_provider.dart';
 import '../providers/transaction_provider.dart';
 import '../widgets/empty_state_widget.dart';
@@ -17,7 +18,9 @@ import '../widgets/transaction_tile.dart';
 import 'add_edit_transaction_screen.dart';
 import 'budget_screen.dart';
 import 'categories_screen.dart';
+import 'debts_screen.dart';
 import 'profile_screen.dart';
+import 'recurring_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   final ValueChanged<int>? onNavigateTab;
@@ -135,8 +138,19 @@ class HomeScreen extends StatelessWidget {
           ),
         ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.only(bottom: 24),
+      body: RefreshIndicator(
+        onRefresh: () async {
+          await context
+              .read<RecurringProvider>()
+              .processDueRules(context.read<TransactionProvider>());
+          if (!context.mounted) return;
+          if (auth.isCloudUser && auth.isCloudConfigured) {
+            await SessionHelper.syncWithCloud(context);
+          }
+        },
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.only(bottom: 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -351,6 +365,38 @@ class HomeScreen extends StatelessWidget {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      _QuickActionTile(
+                        icon: Icons.handshake_outlined,
+                        label: l10n.debtsTitle,
+                        color: const Color(0xFF7B1FA2),
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const DebtsScreen(),
+                            ),
+                          );
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                      _QuickActionTile(
+                        icon: Icons.repeat_rounded,
+                        label: l10n.recurringTitle,
+                        color: const Color(0xFF1565C0),
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const RecurringScreen(),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 22),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -398,6 +444,7 @@ class HomeScreen extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }

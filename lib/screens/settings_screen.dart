@@ -2,19 +2,26 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../config/app_theme.dart';
-import '../config/supabase_config.dart';
 import '../core/l10n/app_localizations.dart';
+import '../core/utils/csv_exporter.dart';
 import '../core/utils/currency_formatter.dart';
 import '../core/utils/date_formatter.dart';
+import '../core/utils/file_export_helper.dart';
 import '../core/utils/session_helper.dart';
 import '../data/repositories/app_repository.dart';
 import '../providers/ai_assistant_provider.dart';
 import '../providers/auth_provider.dart';
+import '../providers/debt_provider.dart';
+import '../providers/recurring_provider.dart';
 import '../providers/theme_provider.dart';
+import '../providers/transaction_provider.dart';
 import 'budget_screen.dart';
 import 'categories_screen.dart';
+import 'debts_screen.dart';
 import 'login_screen.dart';
+import 'pin_lock_screen.dart';
 import 'profile_screen.dart';
+import 'recurring_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -24,6 +31,8 @@ class SettingsScreen extends StatelessWidget {
     final l10n = context.l10n;
     final themeProvider = context.watch<ThemeProvider>();
     final authProvider = context.watch<AuthProvider>();
+    final debtProvider = context.watch<DebtProvider>();
+    final recProvider = context.watch<RecurringProvider>();
 
     final accountSubtitle = authProvider.isCloudUser
         ? '${authProvider.userName} (${l10n.cloudModeSub})'
@@ -31,11 +40,14 @@ class SettingsScreen extends StatelessWidget {
             ? '${authProvider.userName} (${l10n.guestModeSub})'
             : '${authProvider.userName} (${l10n.localAccountSub})');
 
-    final cloudSubtitle = authProvider.isCloudConfigured
+    final isCloudSyncedAccount =
+        authProvider.isCloudUser && authProvider.isCloudConfigured;
+
+    final cloudSubtitle = isCloudSyncedAccount
         ? (themeProvider.lastSyncedAt != null
             ? '${l10n.cloudConnected} • ${DateFormatter.formatDateTime(themeProvider.lastSyncedAt!, isArabic: l10n.isArabic)}'
             : l10n.cloudConnected)
-        : l10n.cloudNotConfigured;
+        : l10n.cloudSignInPrompt;
 
     return Scaffold(
       appBar: AppBar(
@@ -62,20 +74,19 @@ class SettingsScreen extends StatelessWidget {
           const Divider(indent: 72),
           ListTile(
             leading: CircleAvatar(
-              backgroundColor: authProvider.isCloudConfigured
-                  ? AppTheme.incomeColor
-                  : Colors.blueGrey,
+              backgroundColor:
+                  isCloudSyncedAccount ? AppTheme.incomeColor : Colors.blueGrey,
               child: Icon(
-                authProvider.isCloudConfigured
+                isCloudSyncedAccount
                     ? Icons.cloud_done_outlined
-                    : Icons.cloud_off_outlined,
+                    : Icons.cloud_upload_outlined,
                 color: Colors.white,
                 size: 20,
               ),
             ),
             title: Text(l10n.cloudSyncTitle),
             subtitle: Text(cloudSubtitle),
-            trailing: authProvider.isCloudUser && authProvider.isCloudConfigured
+            trailing: isCloudSyncedAccount
                 ? TextButton(
                     onPressed: themeProvider.isSyncing
                         ? null
@@ -84,8 +95,49 @@ class SettingsScreen extends StatelessWidget {
                       themeProvider.isSyncing ? l10n.syncing : l10n.syncNow,
                     ),
                   )
-                : const Icon(Icons.navigate_next),
-            onTap: () => _openCloudSettingsDialog(context),
+                : TextButton(
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const LoginScreen()),
+                      );
+                    },
+                    child: Text(l10n.cloudSignInAction),
+                  ),
+            onTap: isCloudSyncedAccount
+                ? (themeProvider.isSyncing ? null : () => _syncNow(context))
+                : () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const LoginScreen()),
+                    );
+                  },
+          ),
+          const Divider(indent: 72),
+          ListTile(
+            leading: CircleAvatar(
+              backgroundColor: themeProvider.hasPinLock
+                  ? AppTheme.primaryColor
+                  : Colors.blueGrey,
+              child: Icon(
+                themeProvider.hasPinLock
+                    ? Icons.lock_outline_rounded
+                    : Icons.lock_open_rounded,
+                color: Colors.white,
+                size: 20,
+              ),
+            ),
+            title: Text(l10n.appLockTitle),
+            subtitle: Text(
+              themeProvider.hasPinLock
+                  ? l10n.appLockActiveSub
+                  : l10n.appLockOffSub,
+            ),
+            trailing: Switch(
+              value: themeProvider.hasPinLock,
+              onChanged: (_) => _togglePinLock(context, themeProvider),
+            ),
+            onTap: () => _togglePinLock(context, themeProvider),
           ),
           const Divider(indent: 72),
 
@@ -102,6 +154,47 @@ class SettingsScreen extends StatelessWidget {
               Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => const BudgetScreen()),
+              );
+            },
+          ),
+          const Divider(indent: 72),
+          ListTile(
+            leading: const CircleAvatar(
+              backgroundColor: Color(0xFF1565C0),
+              child: Icon(Icons.repeat_rounded, color: Colors.white, size: 20),
+            ),
+            title: Text(l10n.recurringTitle),
+            subtitle: Text(
+              recProvider.activeRules.isEmpty
+                  ? l10n.recurringSub
+                  : '${l10n.recurringSub} (${recProvider.activeRules.length})',
+            ),
+            trailing: const Icon(Icons.navigate_next),
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const RecurringScreen()),
+              );
+            },
+          ),
+          const Divider(indent: 72),
+          ListTile(
+            leading: const CircleAvatar(
+              backgroundColor: Color(0xFF7B1FA2),
+              child:
+                  Icon(Icons.handshake_outlined, color: Colors.white, size: 20),
+            ),
+            title: Text(l10n.debtsTitle),
+            subtitle: Text(
+              debtProvider.activeDebts.isEmpty
+                  ? l10n.debtsSub
+                  : '${l10n.debtsSub} (${debtProvider.activeDebts.length})',
+            ),
+            trailing: const Icon(Icons.navigate_next),
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const DebtsScreen()),
               );
             },
           ),
@@ -257,6 +350,32 @@ class SettingsScreen extends StatelessWidget {
         ThemeMode.system => l10n.themeSystem,
       };
 
+  Future<void> _togglePinLock(
+    BuildContext context,
+    ThemeProvider themeProvider,
+  ) async {
+    final l10n = context.l10n;
+    final wasEnabled = themeProvider.hasPinLock;
+    final ok = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PinLockScreen(
+          mode: wasEnabled ? PinLockMode.disable : PinLockMode.setup,
+        ),
+      ),
+    );
+    if (ok == true && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppTheme.incomeColor,
+          content: Text(
+            wasEnabled ? l10n.pinDisabledMsg : l10n.pinEnabledMsg,
+          ),
+        ),
+      );
+    }
+  }
+
   Future<void> _syncNow(BuildContext context) async {
     final l10n = context.l10n;
     final ok = await SessionHelper.syncWithCloud(context);
@@ -379,13 +498,6 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  Future<void> _openCloudSettingsDialog(BuildContext context) async {
-    await showDialog<void>(
-      context: context,
-      builder: (_) => const _CloudCredentialsDialog(),
-    );
-  }
-
   Future<void> _openLocalAiDialog(BuildContext context) async {
     await showDialog<void>(
       context: context,
@@ -398,6 +510,8 @@ class SettingsScreen extends StatelessWidget {
     final repo = context.read<AppRepository>();
     final userId = context.read<AuthProvider>().activeUserId;
     final isCloudUser = context.read<AuthProvider>().isCloudUser;
+    final currency = context.read<ThemeProvider>().currency;
+    final allTxs = context.read<TransactionProvider>().transactions;
 
     await showModalBottomSheet<void>(
       context: context,
@@ -405,6 +519,43 @@ class SettingsScreen extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            ListTile(
+              leading: const Icon(Icons.table_chart_outlined),
+              title: Text(l10n.exportCsvTitle),
+              subtitle: Text(l10n.exportCsvSub),
+              onTap: () async {
+                Navigator.pop(sheetCtx);
+                if (allTxs.isEmpty) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(l10n.noTransactionsToExport)),
+                  );
+                  return;
+                }
+                final csv = CsvExporter.generateTransactionsCsv(
+                  allTxs,
+                  currency: currency,
+                  isArabic: l10n.isArabic,
+                );
+                final stamp = DateTime.now().toIso8601String().split('T').first;
+                final result = await FileExportHelper.saveTextFile(
+                  filename: 'rasidy_report_$stamp.csv',
+                  content: csv,
+                );
+                await Clipboard.setData(ClipboardData(text: csv));
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    backgroundColor: AppTheme.incomeColor,
+                    content: Text(
+                      result.savedToFile && result.location != null
+                          ? l10n.csvExportedTo(result.location!)
+                          : l10n.csvCopiedFallback,
+                    ),
+                  ),
+                );
+              },
+            ),
+            const Divider(height: 1),
             ListTile(
               leading: const Icon(Icons.copy_all_outlined),
               title: Text(l10n.copyBackupTitle),
@@ -518,99 +669,6 @@ class _SectionHeader extends StatelessWidget {
           fontSize: 13,
         ),
       ),
-    );
-  }
-}
-
-class _CloudCredentialsDialog extends StatefulWidget {
-  const _CloudCredentialsDialog();
-
-  @override
-  State<_CloudCredentialsDialog> createState() =>
-      _CloudCredentialsDialogState();
-}
-
-class _CloudCredentialsDialogState extends State<_CloudCredentialsDialog> {
-  final _urlController = TextEditingController();
-  final _keyController = TextEditingController();
-  bool _saving = false;
-
-  @override
-  void initState() {
-    super.initState();
-    final theme = context.read<ThemeProvider>();
-    _urlController.text = theme.runtimeSupabaseUrl;
-    _keyController.text = theme.runtimeSupabaseAnonKey;
-  }
-
-  @override
-  void dispose() {
-    _urlController.dispose();
-    _keyController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return AlertDialog(
-      title: Text(l10n.cloudSettingsTitle),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(l10n.cloudSettingsDesc, style: const TextStyle(fontSize: 12)),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _urlController,
-              textDirection: TextDirection.ltr,
-              decoration: InputDecoration(
-                labelText: l10n.supabaseUrlLabel,
-                hintText: SupabaseConfig.url.isNotEmpty
-                    ? SupabaseConfig.url
-                    : 'https://xxxx.supabase.co',
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _keyController,
-              obscureText: true,
-              textDirection: TextDirection.ltr,
-              decoration: InputDecoration(
-                labelText: l10n.supabaseKeyLabel,
-                hintText: 'sb_publishable_...',
-              ),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: _saving ? null : () => Navigator.pop(context),
-          child: Text(l10n.cancel),
-        ),
-        FilledButton(
-          onPressed: _saving
-              ? null
-              : () async {
-                  setState(() => _saving = true);
-                  await context.read<ThemeProvider>().saveSupabaseSettings(
-                        url: _urlController.text,
-                        anonKey: _keyController.text,
-                      );
-                  if (!context.mounted) return;
-                  Navigator.pop(context);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      backgroundColor: AppTheme.incomeColor,
-                      content: Text(l10n.cloudSettingsSaved),
-                    ),
-                  );
-                },
-          child: Text(l10n.save),
-        ),
-      ],
     );
   }
 }

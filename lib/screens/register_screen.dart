@@ -80,6 +80,30 @@ class _RegisterScreenState extends State<RegisterScreen> {
       return;
     }
 
+    if (auth.hasGuestDataToMigrate && mounted) {
+      final migrate = await showDialog<bool>(
+        context: context,
+        builder: (dialogCtx) => AlertDialog(
+          title: Text(l10n.migrateGuestTitle),
+          content: Text(l10n.migrateGuestBody),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogCtx, false),
+              child: Text(l10n.skipMigration),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogCtx, true),
+              child: Text(l10n.migrateNow),
+            ),
+          ],
+        ),
+      );
+      if (migrate == true && mounted) {
+        await auth.migrateGuestDataToCurrentUser();
+      }
+    }
+
+    if (!mounted) return;
     SessionHelper.loadAllForUser(
       context,
       auth.activeUserId,

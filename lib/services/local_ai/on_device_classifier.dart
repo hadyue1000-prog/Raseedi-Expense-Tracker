@@ -116,6 +116,7 @@ enum FinancialIntent {
   savingAdvice,
   incomeAnalysis,
   balanceCheck,
+  debtsOverview,
   greetingOrHelp,
 }
 
@@ -254,6 +255,18 @@ class OnDeviceIntentModel {
         'current balance',
         'how much money do i have left',
         'net balance',
+      ],
+      FinancialIntent.debtsOverview: [
+        'كم ديوني',
+        'كم علي ديون',
+        'كم لي عند الناس',
+        'السلف والديون',
+        'مين له عندي فلوس',
+        'ملخص الديون والسلف',
+        'what are my debts',
+        'how much debt do i owe',
+        'who owes me money',
+        'loans summary',
       ],
       FinancialIntent.greetingOrHelp: [
         'مرحبا',

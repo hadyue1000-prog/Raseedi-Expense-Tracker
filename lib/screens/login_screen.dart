@@ -58,6 +58,11 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
+    if (auth.hasGuestDataToMigrate && mounted) {
+      await _promptGuestMigration(auth);
+    }
+
+    if (!mounted) return;
     SessionHelper.loadAllForUser(
       context,
       auth.activeUserId,
@@ -67,6 +72,93 @@ class _LoginScreenState extends State<LoginScreen> {
       context,
       MaterialPageRoute(builder: (_) => const MainShellScreen()),
       (_) => false,
+    );
+  }
+
+  Future<void> _promptGuestMigration(AuthProvider auth) async {
+    final l10n = context.l10n;
+    final migrate = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: Text(l10n.migrateGuestTitle),
+        content: Text(l10n.migrateGuestBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, false),
+            child: Text(l10n.skipMigration),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogCtx, true),
+            child: Text(l10n.migrateNow),
+          ),
+        ],
+      ),
+    );
+    if (migrate == true && mounted) {
+      final count = await auth.migrateGuestDataToCurrentUser();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppTheme.incomeColor,
+          content: Text(l10n.migratedSuccess(count)),
+        ),
+      );
+    }
+  }
+
+  Future<void> _openForgotPasswordDialog() async {
+    final l10n = context.l10n;
+    final ctrl = TextEditingController(text: _emailController.text.trim());
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: Text(l10n.forgotPassword),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(l10n.forgotPasswordDesc, style: const TextStyle(fontSize: 13)),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctrl,
+              keyboardType: TextInputType.emailAddress,
+              textDirection: TextDirection.ltr,
+              decoration: InputDecoration(
+                labelText: l10n.email,
+                hintText: 'example@email.com',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogCtx, true),
+            child: Text(l10n.sendResetLink),
+          ),
+        ],
+      ),
+    );
+
+    final email = ctrl.text.trim();
+    ctrl.dispose();
+    if (confirmed != true || !mounted) return;
+
+    final res = await context
+        .read<AuthProvider>()
+        .sendPasswordResetEmail(email, isArabic: l10n.isArabic);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor:
+            res.success ? AppTheme.incomeColor : AppTheme.expenseColor,
+        content: Text(
+          res.success ? l10n.resetLinkSent : (res.errorMessage ?? ''),
+        ),
+      ),
     );
   }
 
@@ -214,7 +306,17 @@ class _LoginScreenState extends State<LoginScreen> {
                     isArabic: l10n.isArabic,
                   ),
                 ),
-                const SizedBox(height: 24),
+                if (auth.isCloudConfigured)
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: TextButton(
+                      onPressed: _openForgotPasswordDialog,
+                      child: Text(l10n.forgotPassword),
+                    ),
+                  )
+                else
+                  const SizedBox(height: 16),
+                const SizedBox(height: 8),
                 CustomButton(
                   text: l10n.login,
                   isLoading: _submitting,

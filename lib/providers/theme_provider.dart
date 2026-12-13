@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
-import '../config/supabase_config.dart';
 import '../core/utils/currency_formatter.dart';
+import '../core/utils/password_hasher.dart';
 import '../data/repositories/app_repository.dart';
 
-/// مزوّد الإعدادات العامة (الثيم، اللغة، العملة، حالة المزامنة، وإعدادات Supabase).
+/// مزوّد الإعدادات العامة (الثيم، اللغة، العملة، قفل PIN، وحالة المزامنة).
 class ThemeProvider extends ChangeNotifier {
   final AppRepository _repository;
 
@@ -31,8 +31,24 @@ class ThemeProvider extends ChangeNotifier {
   DateTime? get lastSyncedAt => _lastSyncedAt;
   String? get lastSyncError => _lastSyncError;
 
-  String get runtimeSupabaseUrl => _repository.getSupabaseUrl();
-  String get runtimeSupabaseAnonKey => _repository.getSupabaseAnonKey();
+  bool get hasPinLock => _repository.hasPinLock;
+
+  Future<void> setPinLock(String pin) async {
+    final hash = PasswordHasher.hashPassword(pin.trim());
+    await _repository.setPinHash(hash);
+    notifyListeners();
+  }
+
+  bool verifyPin(String pin) {
+    final stored = _repository.getPinHash();
+    if (stored.isEmpty) return true;
+    return PasswordHasher.verifyPassword(pin.trim(), stored);
+  }
+
+  Future<void> clearPinLock() async {
+    await _repository.clearPinHash();
+    notifyListeners();
+  }
 
   void _load() {
     _onboardingSeen = _repository.getOnboardingSeen();
@@ -47,11 +63,6 @@ class ThemeProvider extends ChangeNotifier {
       'light' => ThemeMode.light,
       _ => ThemeMode.system,
     };
-
-    SupabaseConfig.setRuntimeCredentials(
-      url: _repository.getSupabaseUrl(),
-      anonKey: _repository.getSupabaseAnonKey(),
-    );
   }
 
   void reload() {
@@ -99,18 +110,6 @@ class ThemeProvider extends ChangeNotifier {
     _onboardingSeen = true;
     notifyListeners();
     await _repository.setOnboardingSeen(true);
-  }
-
-  Future<bool> saveSupabaseSettings({
-    required String url,
-    required String anonKey,
-  }) async {
-    await _repository.setSupabaseUrl(url);
-    await _repository.setSupabaseAnonKey(anonKey);
-    SupabaseConfig.setRuntimeCredentials(url: url, anonKey: anonKey);
-    final initialized = await SupabaseConfig.initializeIfConfigured();
-    notifyListeners();
-    return initialized;
   }
 
   void setSyncStatus({

@@ -1,10 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../config/app_theme.dart';
 import '../core/l10n/app_localizations.dart';
+import '../core/utils/csv_exporter.dart';
 import '../core/utils/date_formatter.dart';
+import '../core/utils/file_export_helper.dart';
+import '../core/utils/session_helper.dart';
 import '../models/transaction_model.dart';
+import '../providers/auth_provider.dart';
 import '../providers/category_provider.dart';
+import '../providers/recurring_provider.dart';
+import '../providers/theme_provider.dart';
 import '../providers/transaction_provider.dart';
 import '../widgets/empty_state_widget.dart';
 import '../widgets/month_selector_bar.dart';
@@ -63,6 +70,11 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
       appBar: AppBar(
         title: Text(l10n.transactionsTitle),
         actions: [
+          IconButton(
+            tooltip: l10n.exportCsvTitle,
+            icon: const Icon(Icons.file_download_outlined),
+            onPressed: () => _exportCsv(context, filtered),
+          ),
           TextButton.icon(
             style: TextButton.styleFrom(foregroundColor: Colors.white),
             onPressed: () {
@@ -199,10 +211,22 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                           }
                         : null,
                   )
-                : ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 90),
-                    itemCount: grouped.length,
-                    itemBuilder: (context, groupIndex) {
+                : RefreshIndicator(
+                    onRefresh: () async {
+                      await context
+                          .read<RecurringProvider>()
+                          .processDueRules(transProvider);
+                      if (!context.mounted) return;
+                      final auth = context.read<AuthProvider>();
+                      if (auth.isCloudUser && auth.isCloudConfigured) {
+                        await SessionHelper.syncWithCloud(context);
+                      }
+                    },
+                    child: ListView.builder(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 90),
+                      itemCount: grouped.length,
+                      itemBuilder: (context, groupIndex) {
                       final entry = grouped.entries.elementAt(groupIndex);
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -264,8 +288,47 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                       );
                     },
                   ),
+                ),
           ),
         ],
+      ),
+    );
+  }
+
+  Future<void> _exportCsv(
+    BuildContext context,
+    List<TransactionModel> items,
+  ) async {
+    final l10n = context.l10n;
+    if (items.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.noTransactionsToExport)),
+      );
+      return;
+    }
+
+    final currency = context.read<ThemeProvider>().currency;
+    final csv = CsvExporter.generateTransactionsCsv(
+      items,
+      currency: currency,
+      isArabic: l10n.isArabic,
+    );
+    final stamp = DateTime.now().toIso8601String().split('T').first;
+    final result = await FileExportHelper.saveTextFile(
+      filename: 'rasidy_report_$stamp.csv',
+      content: csv,
+    );
+    await Clipboard.setData(ClipboardData(text: csv));
+
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: AppTheme.incomeColor,
+        content: Text(
+          result.savedToFile && result.location != null
+              ? l10n.csvExportedTo(result.location!)
+              : l10n.csvCopiedFallback,
+        ),
       ),
     );
   }

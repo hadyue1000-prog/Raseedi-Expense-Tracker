@@ -10,6 +10,8 @@ import 'providers/ai_assistant_provider.dart';
 import 'providers/auth_provider.dart';
 import 'providers/budget_provider.dart';
 import 'providers/category_provider.dart';
+import 'providers/debt_provider.dart';
+import 'providers/recurring_provider.dart';
 import 'providers/theme_provider.dart';
 import 'providers/transaction_provider.dart';
 import 'screens/splash_screen.dart';
@@ -20,11 +22,7 @@ Future<void> main() async {
   final storage = await SharedPreferencesStorage.create();
   final repository = AppRepository(storage);
 
-  // تحميل بيانات Supabase المخزّنة (إن وُجدت) وتهيئتها بأمان قبل تشغيل التطبيق
-  SupabaseConfig.setRuntimeCredentials(
-    url: repository.getSupabaseUrl(),
-    anonKey: repository.getSupabaseAnonKey(),
-  );
+  // تهيئة Supabase المدمج بأمان عند بدء التشغيل (البيانات محمية بـ RLS)
   await SupabaseConfig.initializeIfConfigured();
 
   runApp(RasidiApp(repository: repository));
@@ -68,6 +66,14 @@ class RasidiApp extends StatelessWidget {
         ChangeNotifierProvider(
           create: (_) =>
               BudgetProvider(repository, cloudSyncService: cloudService),
+        ),
+        ChangeNotifierProvider(
+          create: (_) =>
+              DebtProvider(repository, cloudSyncService: cloudService),
+        ),
+        ChangeNotifierProvider(
+          create: (_) =>
+              RecurringProvider(repository, cloudSyncService: cloudService),
         ),
         ChangeNotifierProvider(
           create: (_) => AiAssistantProvider(

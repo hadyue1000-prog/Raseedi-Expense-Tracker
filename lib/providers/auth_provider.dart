@@ -238,6 +238,109 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  /// إرسال رابط استعادة كلمة المرور عبر Supabase Auth.
+  Future<AuthResult> sendPasswordResetEmail(
+    String email, {
+    bool isArabic = true,
+  }) async {
+    final normalized = email.trim().toLowerCase();
+    if (normalized.isEmpty || !normalized.contains('@')) {
+      return AuthResult.error(
+        isArabic
+            ? 'يرجى إدخال بريد إلكتروني صحيح'
+            : 'Please enter a valid email address',
+      );
+    }
+    if (!_cloud.isConfigured) {
+      return AuthResult.error(
+        isArabic
+            ? 'استعادة كلمة المرور تتطلب اتصال Supabase السحابي'
+            : 'Password reset requires Supabase cloud connection',
+      );
+    }
+    final res = await _cloud.sendPasswordResetEmail(normalized);
+    if (res.success) return const AuthResult.ok();
+    return AuthResult.error(
+      res.errorMessage ??
+          (isArabic
+              ? 'تعذّر إرسال رابط استعادة كلمة المرور'
+              : 'Failed to send password reset email'),
+    );
+  }
+
+  bool get hasGuestDataToMigrate =>
+      _currentUser != null &&
+      !isGuest &&
+      _repository.hasGuestDataToMigrate();
+
+  /// يرحّل بيانات وضع الضيف (العمليات، الميزانية، التصنيفات المخصصة، الديون، العمليات المتكررة)
+  /// إلى الحساب النشط الحالي ثم يفرّغ بيانات الضيف.
+  Future<int> migrateGuestDataToCurrentUser() async {
+    final targetId = _currentUser?.id;
+    if (targetId == null || targetId == 'guest') return 0;
+
+    int movedCount = 0;
+
+    // 1. العمليات المالية
+    final guestTxs = _repository.loadTransactions('guest');
+    if (guestTxs.isNotEmpty) {
+      final existing = _repository.loadTransactions(targetId);
+      final map = {for (final t in existing) t.id: t};
+      for (final t in guestTxs) {
+        map[t.id] = t;
+      }
+      await _repository.saveTransactions(targetId, map.values.toList());
+      movedCount += guestTxs.length;
+    }
+
+    // 2. التصنيفات المخصصة
+    final guestCats = _repository.loadCategories('guest') ?? const [];
+    final customGuestCats = guestCats.where((c) => c.isCustom).toList();
+    if (customGuestCats.isNotEmpty) {
+      final existingCats = _repository.loadCategories(targetId) ?? [];
+      final catMap = {for (final c in existingCats) c.id: c};
+      for (final c in customGuestCats) {
+        catMap[c.id] = c;
+      }
+      await _repository.saveCategories(targetId, catMap.values.toList());
+    }
+
+    // 3. الميزانية
+    final guestBudget = _repository.loadBudget('guest');
+    final targetBudget = _repository.loadBudget(targetId);
+    if (guestBudget.hasBudget && !targetBudget.hasBudget) {
+      await _repository.saveBudget(targetId, guestBudget);
+    }
+
+    // 4. الديون والسلف
+    final guestDebts = _repository.loadDebts('guest');
+    if (guestDebts.isNotEmpty) {
+      final existingDebts = _repository.loadDebts(targetId);
+      final dMap = {for (final d in existingDebts) d.id: d};
+      for (final d in guestDebts) {
+        dMap[d.id] = d;
+      }
+      await _repository.saveDebts(targetId, dMap.values.toList());
+      movedCount += guestDebts.length;
+    }
+
+    // 5. العمليات المتكررة
+    final guestRecs = _repository.loadRecurringRules('guest');
+    if (guestRecs.isNotEmpty) {
+      final existingRecs = _repository.loadRecurringRules(targetId);
+      final rMap = {for (final r in existingRecs) r.id: r};
+      for (final r in guestRecs) {
+        rMap[r.id] = r;
+      }
+      await _repository.saveRecurringRules(targetId, rMap.values.toList());
+      movedCount += guestRecs.length;
+    }
+
+    await _repository.clearUserData('guest');
+    notifyListeners();
+    return movedCount;
+  }
+
   /// تسجيل الخروج (سحابياً ومحلياً مع الإبقاء على بيانات المستخدم معزولة ومحفوظة).
   Future<void> logout() async {
     final wasCloud = _currentUser?.isCloudUser == true;

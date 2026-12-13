@@ -133,8 +133,8 @@ void main() {
 
     await tester.tap(find.text('الإعدادات'));
     await tester.pumpAndSettle();
-    expect(find.text('المزامنة السحابية (Supabase)'), findsOneWidget);
-    await tester.drag(find.byType(ListView).last, const Offset(0, -300));
+    expect(find.text('المزامنة السحابية'), findsOneWidget);
+    await tester.drag(find.byType(ListView).last, const Offset(0, -420));
     await tester.pumpAndSettle();
     expect(find.text('اللغة'), findsOneWidget);
   });

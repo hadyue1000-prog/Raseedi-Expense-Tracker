@@ -357,29 +357,136 @@ class AppLocalizations {
   String get localAccountSub => _t('حساب محلي', 'Local Account');
 
   String get cloudSyncTitle =>
-      _t('المزامنة السحابية (Supabase)', 'Cloud Sync (Supabase)');
+      _t('المزامنة السحابية', 'Cloud Sync');
   String get syncNow => _t('مزامنة الآن', 'Sync Now');
   String get syncing => _t('جاري المزامنة...', 'Syncing...');
   String get syncedSuccessfully =>
       _t('تمت المزامنة مع السحابة بنجاح', 'Synced with cloud successfully');
-  String get cloudConnected => _t('متصل بـ Supabase', 'Connected to Supabase');
-  String get cloudNotConfigured =>
-      _t('غير مضبوط — يعمل محلياً فقط', 'Not configured — Local only');
-  String get cloudSettingsTitle =>
-      _t('إعدادات السحابة (Supabase)', 'Cloud Settings (Supabase)');
-  String get cloudSettingsDesc => _t(
-        'أدخل رابط المشروع (Project URL) ومفتاح (Anon Key) من لوحة تحكم Supabase لتفعيل تسجيل الدخول والمزامنة السحابية.',
-        'Enter your Supabase Project URL and Anon Key to enable cloud authentication and two-way sync.',
-      );
-  String get supabaseUrlLabel => _t('رابط Supabase URL', 'Supabase Project URL');
-  String get supabaseKeyLabel => _t('مفتاح Anon Key', 'Supabase Anon Key');
-  String get cloudSettingsSaved => _t(
-        'تم حفظ إعدادات السحابة بنجاح',
-        'Cloud settings saved successfully',
+  String get cloudConnected => _t('متصل بالسحابة تلقائياً', 'Connected to Cloud');
+  String get cloudSignInPrompt => _t(
+        'سجّل الدخول بحسابك لتفعيل الحفظ والمزامنة بين أجهزتك',
+        'Sign in to enable automatic cloud backup & sync',
       );
   String get cloudSignInRequiredToSync => _t(
-        'سجّل الدخول بحساب سحابي أولاً لتفعيل المزامنة بين أجهزتك.',
-        'Sign in with a cloud account first to sync across devices.',
+        'سجّل الدخول بحسابك السحابي أولاً لتفعيل المزامنة بين أجهزتك.',
+        'Sign in with your cloud account first to sync across devices.',
+      );
+  String get cloudSignInAction => _t('تسجيل الدخول', 'Sign In');
+
+  // ==================== استعادة كلمة المرور وترحيل بيانات الضيف ====================
+  String get forgotPassword => _t('نسيت كلمة المرور؟', 'Forgot password?');
+  String get forgotPasswordDesc => _t(
+        'أدخل بريدك الإلكتروني وسنرسل لك رابطاً لإعادة تعيين كلمة المرور.',
+        'Enter your email address and we will send you a password reset link.',
+      );
+  String get sendResetLink => _t('إرسال الرابط', 'Send Reset Link');
+  String get resetLinkSent => _t(
+        'تم إرسال رابط استعادة كلمة المرور إلى بريدك الإلكتروني',
+        'Password reset link sent to your email',
+      );
+  String get migrateGuestTitle =>
+      _t('نقل بيانات وضع الضيف؟', 'Migrate Guest Data?');
+  String get migrateGuestBody => _t(
+        'لديك عمليات وبيانات محفوظة في وضع الضيف على هذا الجهاز. هل تريد نقلها إلى حسابك الآن ومزامنتها سحابياً؟',
+        'You have saved data from Guest Mode on this device. Would you like to transfer it to your account and sync it to the cloud?',
+      );
+  String get migrateNow => _t('نقل البيانات', 'Transfer Data');
+  String get skipMigration => _t('لاحقاً', 'Skip');
+  String migratedSuccess(int count) => _t(
+        'تم نقل بياناتك إلى الحساب ومزامنتها بنجاح ($count عنصر)',
+        'Transferred your guest data to this account ($count items)',
+      );
+
+  // ==================== العمليات المتكررة ====================
+  String get recurringTitle => _t('العمليات المتكررة', 'Recurring Transactions');
+  String get recurringSub => _t(
+        'الإيجار، الراتب، الباقات والاشتراكات التلقائية',
+        'Auto rent, salary, bills & subscriptions',
+      );
+  String get addRecurring => _t('إضافة عملية متكررة', 'Add Recurring Rule');
+  String get editRecurring => _t('تعديل العملية المتكررة', 'Edit Recurring Rule');
+  String get frequencyLabel => _t('التكرار', 'Frequency');
+  String get freqDaily => _t('يومي', 'Daily');
+  String get freqWeekly => _t('أسبوعي', 'Weekly');
+  String get freqMonthly => _t('شهري', 'Monthly');
+  String get nextDueDateLabel => _t('موعد التنفيذ القادم', 'Next Due Date');
+  String get runNow => _t('تنفيذ الآن', 'Run Now');
+  String get ruleExecuted => _t('تم تسجيل العملية وتحديث الموعد القادم', 'Recorded transaction & updated next date');
+  String get noRecurringYet => _t('لا توجد عمليات متكررة بعد', 'No recurring rules yet');
+  String get noRecurringSub => _t(
+        'أضف راتبك أو إيجارك أو باقة الإنترنت ليتم تسجيلها تلقائياً في موعدها.',
+        'Add your salary, rent, or bills to log them automatically when due.',
+      );
+  String get deleteRecurringConfirm => _t(
+        'هل تريد حذف هذه العملية المتكررة؟ لن تتأثر العمليات المسجلة سابقاً.',
+        'Delete this recurring rule? Previously logged transactions will stay.',
+      );
+
+  // ==================== الديون والسلف ====================
+  String get debtsTitle => _t('الديون والسلف', 'Debts & Loans');
+  String get debtsSub => _t(
+        'تتبّع المبالغ المستحقة لك وعليك مع السداد الجزئي',
+        'Track money owed to you & by you with partial payments',
+      );
+  String get addDebt => _t('إضافة دين / سلفة', 'Add Debt / Loan');
+  String get editDebt => _t('تعديل الدين', 'Edit Debt');
+  String get owedToMe => _t('مستحق لي (لـي)', 'Owed to Me');
+  String get owedByMe => _t('مستحق عليّ (علـيّ)', 'Owed by Me');
+  String get settledLabel => _t('تمت التسوية', 'Settled');
+  String get personNameLabel => _t('اسم الشخص / الجهة', 'Person / Party Name');
+  String get personNameHint => _t('مثال: محمد، البقالة', 'e.g. Ali, Store');
+  String get dueDateOptional => _t('تاريخ السداد (اختياري)', 'Due Date (Optional)');
+  String get recordPayment => _t('تسجيل دفعة', 'Record Payment');
+  String get settleFull => _t('تسوية كاملة', 'Settle Full');
+  String get paymentAmountLabel => _t('مبلغ الدفعة', 'Payment Amount');
+  String get recordPaymentInBalance => _t(
+        'تسجيل الدفعة في العمليات والرصيد تلقائياً',
+        'Also record this payment in transactions & balance',
+      );
+  String get debtRemainingLabel => _t('المتبقي', 'Remaining');
+  String get paidLabel => _t('المدفوع', 'Paid');
+  String get overdueBadge => _t('متأخر', 'Overdue');
+  String get noDebtsYet => _t('لا توجد ديون أو سلف مسجلة', 'No debts or loans yet');
+  String get noDebtsSub => _t(
+        'سجّل أي مبلغ أسلفته أو استلفته لتتابعه بسهولة دون نسيان.',
+        'Track any borrowed or lent money cleanly without forgetting.',
+      );
+  String get paymentRecordedMsg => _t('تم تسجيل الدفعة بنجاح', 'Payment recorded');
+
+  // ==================== قفل التطبيق (PIN) ====================
+  String get appLockTitle => _t('قفل التطبيق (PIN)', 'App Lock (PIN)');
+  String get appLockActiveSub =>
+      _t('مفعّل — التطبيق محمي برقم سري', 'Enabled — Protected with PIN');
+  String get appLockOffSub =>
+      _t('غير مفعّل — أضف رقماً سرياً لخصوصيتك', 'Off — Add a 4-digit PIN for privacy');
+  String get enterPinTitle => _t('أدخل الرقم السري', 'Enter PIN');
+  String get createPinTitle => _t('إنشاء رقم سري (4 أرقام)', 'Create 4-Digit PIN');
+  String get confirmPinTitle => _t('أكّد الرقم السري', 'Confirm Your PIN');
+  String get disablePinTitle => _t('أدخل الرقم السري لإلغاء القفل', 'Enter PIN to Disable Lock');
+  String get pinMismatchError =>
+      _t('الرقمان غير متطابقين، حاول مرة أخرى', 'PINs do not match, try again');
+  String get pinWrongError =>
+      _t('الرقم السري غير صحيح', 'Incorrect PIN');
+  String get pinEnabledMsg => _t('تم تفعيل قفل التطبيق بنجاح', 'App PIN lock enabled');
+  String get pinDisabledMsg => _t('تم إلغاء قفل التطبيق', 'App PIN lock disabled');
+
+  // ==================== تصدير CSV (Excel) ====================
+  String get exportCsvTitle => _t('تصدير تقرير Excel (CSV)', 'Export Excel Report (CSV)');
+  String get exportCsvSub => _t(
+        'حفظ كشف العمليات بصيغة CSV متوافقة مع Excel ونسخها',
+        'Save Excel-compatible CSV file & copy to clipboard',
+      );
+  String csvExportedTo(String path) => _t(
+        'تم حفظ تقرير Excel (CSV) في:\n$path',
+        'CSV report saved to:\n$path',
+      );
+  String get csvCopiedFallback => _t(
+        'تم نسخ تقرير Excel (CSV) إلى الحافظة',
+        'CSV report copied to clipboard',
+      );
+  String get noTransactionsToExport => _t(
+        'لا توجد عمليات لتصديرها حالياً',
+        'No transactions to export yet',
       );
 
   String get budgetSub => _t(
@@ -459,7 +566,7 @@ class AppLocalizations {
         'هل أنت متأكد من تسجيل الخروج من الجلسة الحالية؟',
         'Are you sure you want to sign out?',
       );
-  String get versionLabel => _t('الإصدار 2.1.0', 'Version 2.1.0');
+  String get versionLabel => _t('الإصدار 2.2.0', 'Version 2.2.0');
 
   String get activitySummary =>
       _t('ملخص النشاط الإجمالي', 'Overall Activity Summary');

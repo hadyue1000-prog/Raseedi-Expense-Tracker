@@ -56,15 +56,17 @@ class TransactionProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// دمج بيانات السحابة مع البيانات المحلية (Union بالـ id) وإرجاع القائمة الموحّدة.
+  /// دمج بيانات السحابة مع البيانات المحلية مع استبعاد المعرّفات المحذوفة محلياً.
   Future<List<TransactionModel>> mergeCloudTransactions(
-    List<TransactionModel> cloudItems,
-  ) async {
+    List<TransactionModel> cloudItems, {
+    Set<String> excludedIds = const {},
+  }) async {
     final map = <String, TransactionModel>{};
     for (final local in _transactions) {
       map[local.id] = local;
     }
     for (final remote in cloudItems) {
+      if (excludedIds.contains(remote.id)) continue;
       map[remote.id] = remote;
     }
     _transactions = map.values.toList()
@@ -178,6 +180,7 @@ class TransactionProvider extends ChangeNotifier {
     _transactions = [..._transactions, transaction]
       ..sort((a, b) => b.date.compareTo(a.date));
     notifyListeners();
+    await _repository.removePendingDelete(_userId, 'tx', transaction.id);
     await _repository.saveTransactions(_userId, _transactions);
     if (_cloudSyncEnabled && _cloud.isConfigured) {
       try {
@@ -204,6 +207,7 @@ class TransactionProvider extends ChangeNotifier {
 
   /// يحذف العملية ويعيدها لإتاحة زر "تراجع" (Undo).
   /// يستدعي notifyListeners() بشكل فوري لتجنّب خطأ Dismissible في Flutter.
+  /// يحفظ المعرّف في طابور الحذف الأوفلاين إذا فشل الحذف السحابي لمنع عودتها عند المزامنة.
   Future<TransactionModel?> deleteTransaction(String id) async {
     final index = _transactions.indexWhere((t) => t.id == id);
     if (index == -1) return null;
@@ -214,7 +218,11 @@ class TransactionProvider extends ChangeNotifier {
     if (_cloudSyncEnabled && _cloud.isConfigured) {
       try {
         await _cloud.deleteTransaction(_userId, id);
-      } catch (_) {}
+      } catch (_) {
+        await _repository.addPendingDelete(_userId, 'tx', id);
+      }
+    } else if (_cloudSyncEnabled) {
+      await _repository.addPendingDelete(_userId, 'tx', id);
     }
     return removed;
   }

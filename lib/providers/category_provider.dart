@@ -164,13 +164,15 @@ class CategoryProvider extends ChangeNotifier {
   }
 
   Future<List<CategoryModel>> mergeCloudCategories(
-    List<CategoryModel> cloudCustomCategories,
-  ) async {
+    List<CategoryModel> cloudCustomCategories, {
+    Set<String> excludedIds = const {},
+  }) async {
     if (cloudCustomCategories.isEmpty) return _categories;
     final byId = <String, CategoryModel>{
       for (final c in _categories) c.id: c,
     };
     for (final remote in cloudCustomCategories) {
+      if (excludedIds.contains(remote.id)) continue;
       final duplicateName = byId.values.any(
         (existing) =>
             existing.id != remote.id &&
@@ -282,7 +284,11 @@ class CategoryProvider extends ChangeNotifier {
     if (_cloudSyncEnabled && _cloud.isConfigured) {
       try {
         await _cloud.deleteCategory(_userId, id);
-      } catch (_) {}
+      } catch (_) {
+        await _repository.addPendingDelete(_userId, 'cat', id);
+      }
+    } else if (_cloudSyncEnabled) {
+      await _repository.addPendingDelete(_userId, 'cat', id);
     }
     return true;
   }

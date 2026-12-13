@@ -1,7 +1,9 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config/supabase_config.dart';
 import '../models/category_model.dart';
+import '../models/debt_model.dart';
 import '../models/monthly_budget.dart';
+import '../models/recurring_rule.dart';
 import '../models/transaction_model.dart';
 import '../models/user_model.dart';
 
@@ -29,12 +31,16 @@ class CloudSnapshot {
   final List<TransactionModel> transactions;
   final List<CategoryModel> categories;
   final MonthlyBudget? budget;
+  final List<DebtModel> debts;
+  final List<RecurringRule> recurringRules;
   final String? currencyCode;
 
   const CloudSnapshot({
     this.transactions = const [],
     this.categories = const [],
     this.budget,
+    this.debts = const [],
+    this.recurringRules = const [],
     this.currencyCode,
   });
 }
@@ -56,6 +62,8 @@ abstract class CloudSyncService {
     required String password,
   });
 
+  Future<CloudAuthResult> sendPasswordResetEmail(String email);
+
   Future<void> signOut();
 
   Future<void> updateProfile({
@@ -72,6 +80,12 @@ abstract class CloudSyncService {
   Future<void> deleteCategory(String userId, String categoryId);
 
   Future<void> upsertBudget(String userId, MonthlyBudget budget);
+
+  Future<void> upsertDebt(String userId, DebtModel debt);
+  Future<void> deleteDebt(String userId, String debtId);
+
+  Future<void> upsertRecurringRule(String userId, RecurringRule rule);
+  Future<void> deleteRecurringRule(String userId, String ruleId);
 
   Future<CloudSnapshot> fetchAllUserData(String userId);
   Future<void> pushAllUserData(String userId, CloudSnapshot snapshot);
@@ -225,6 +239,22 @@ class SupabaseCloudSyncService implements CloudSyncService {
   }
 
   @override
+  Future<CloudAuthResult> sendPasswordResetEmail(String email) async {
+    final client = _client;
+    if (client == null) {
+      return const CloudAuthResult.error('لم يتم إعداد اتصال Supabase بعد.');
+    }
+    try {
+      await client.auth.resetPasswordForEmail(email.trim().toLowerCase());
+      return const CloudAuthResult.ok(null);
+    } on AuthException catch (e) {
+      return CloudAuthResult.error(_mapAuthError(e.message));
+    } catch (e) {
+      return CloudAuthResult.error('تعذّر إرسال رابط استعادة كلمة المرور: $e');
+    }
+  }
+
+  @override
   Future<void> signOut() async {
     final client = _client;
     if (client == null) return;
@@ -326,6 +356,72 @@ class SupabaseCloudSyncService implements CloudSyncService {
   }
 
   @override
+  Future<void> upsertDebt(String userId, DebtModel debt) async {
+    final client = _client;
+    if (client == null) return;
+    await client.from('debts').upsert(
+      {
+        'id': debt.id,
+        'user_id': userId,
+        'person_name': debt.personName,
+        'total_amount': debt.totalAmount,
+        'paid_amount': debt.paidAmount,
+        'direction': debt.direction.name,
+        'note': debt.note,
+        'created_at': debt.createdAt.toIso8601String(),
+        'due_date': debt.dueDate?.toIso8601String(),
+        'is_settled': debt.isSettled,
+        'updated_at': DateTime.now().toIso8601String(),
+      },
+      onConflict: 'user_id,id',
+    );
+  }
+
+  @override
+  Future<void> deleteDebt(String userId, String debtId) async {
+    final client = _client;
+    if (client == null) return;
+    await client
+        .from('debts')
+        .delete()
+        .eq('id', debtId)
+        .eq('user_id', userId);
+  }
+
+  @override
+  Future<void> upsertRecurringRule(String userId, RecurringRule rule) async {
+    final client = _client;
+    if (client == null) return;
+    await client.from('recurring_rules').upsert(
+      {
+        'id': rule.id,
+        'user_id': userId,
+        'title': rule.title,
+        'amount': rule.amount,
+        'category': rule.category,
+        'note': rule.note,
+        'type': rule.type.name,
+        'frequency': rule.frequency.name,
+        'next_due_date': rule.nextDueDate.toIso8601String(),
+        'is_active': rule.isActive,
+        'updated_at': DateTime.now().toIso8601String(),
+      },
+      onConflict: 'user_id,id',
+    );
+  }
+
+  @override
+  Future<void> deleteRecurringRule(String userId, String ruleId) async {
+    final client = _client;
+    if (client == null) return;
+    await client
+        .from('recurring_rules')
+        .delete()
+        .eq('id', ruleId)
+        .eq('user_id', userId);
+  }
+
+  @override
   Future<CloudSnapshot> fetchAllUserData(String userId) async {
     final client = _client;
     if (client == null) return const CloudSnapshot();
@@ -373,6 +469,32 @@ class SupabaseCloudSyncService implements CloudSyncService {
       });
     }
 
+    List<DebtModel> debts = const [];
+    try {
+      final debtRows = await client
+          .from('debts')
+          .select()
+          .eq('user_id', userId)
+          .order('created_at', ascending: false);
+      debts = (debtRows as List)
+          .whereType<Map>()
+          .map((r) => DebtModel.fromJson(Map<String, dynamic>.from(r)))
+          .toList();
+    } catch (_) {}
+
+    List<RecurringRule> recurringRules = const [];
+    try {
+      final recRows = await client
+          .from('recurring_rules')
+          .select()
+          .eq('user_id', userId)
+          .order('next_due_date', ascending: true);
+      recurringRules = (recRows as List)
+          .whereType<Map>()
+          .map((r) => RecurringRule.fromJson(Map<String, dynamic>.from(r)))
+          .toList();
+    } catch (_) {}
+
     String? currencyCode;
     try {
       final profileRow = await client
@@ -387,6 +509,8 @@ class SupabaseCloudSyncService implements CloudSyncService {
       transactions: transactions,
       categories: categories,
       budget: budget,
+      debts: debts,
+      recurringRules: recurringRules,
       currencyCode: currencyCode,
     );
   }
@@ -437,6 +561,48 @@ class SupabaseCloudSyncService implements CloudSyncService {
 
     if (snapshot.budget != null) {
       await upsertBudget(userId, snapshot.budget!);
+    }
+
+    if (snapshot.debts.isNotEmpty) {
+      final rows = snapshot.debts
+          .map(
+            (d) => {
+              'id': d.id,
+              'user_id': userId,
+              'person_name': d.personName,
+              'total_amount': d.totalAmount,
+              'paid_amount': d.paidAmount,
+              'direction': d.direction.name,
+              'note': d.note,
+              'created_at': d.createdAt.toIso8601String(),
+              'due_date': d.dueDate?.toIso8601String(),
+              'is_settled': d.isSettled,
+              'updated_at': DateTime.now().toIso8601String(),
+            },
+          )
+          .toList();
+      await client.from('debts').upsert(rows, onConflict: 'user_id,id');
+    }
+
+    if (snapshot.recurringRules.isNotEmpty) {
+      final rows = snapshot.recurringRules
+          .map(
+            (r) => {
+              'id': r.id,
+              'user_id': userId,
+              'title': r.title,
+              'amount': r.amount,
+              'category': r.category,
+              'note': r.note,
+              'type': r.type.name,
+              'frequency': r.frequency.name,
+              'next_due_date': r.nextDueDate.toIso8601String(),
+              'is_active': r.isActive,
+              'updated_at': DateTime.now().toIso8601String(),
+            },
+          )
+          .toList();
+      await client.from('recurring_rules').upsert(rows, onConflict: 'user_id,id');
     }
 
     if (snapshot.currencyCode != null && snapshot.currencyCode!.isNotEmpty) {

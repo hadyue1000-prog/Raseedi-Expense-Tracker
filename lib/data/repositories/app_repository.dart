@@ -1,7 +1,9 @@
 import 'dart:convert';
 import '../../models/category_model.dart';
 import '../../models/chat_message.dart';
+import '../../models/debt_model.dart';
 import '../../models/monthly_budget.dart';
+import '../../models/recurring_rule.dart';
 import '../../models/transaction_model.dart';
 import '../../models/user_model.dart';
 import 'local_storage.dart';
@@ -46,12 +48,17 @@ class AppRepository {
   static const _kSupabaseUrl = 'app_supabase_url';
   static const _kSupabaseAnonKey = 'app_supabase_anon_key';
   static const _kLastSyncedAt = 'app_last_synced_at';
+  static const _kPinHash = 'app_pin_lock_hash_v1';
 
   String _txKey(String userId) => 'u_${userId}_transactions_v2';
   String _catKey(String userId) => 'u_${userId}_categories_v2';
   String _budgetKey(String userId) => 'u_${userId}_budget_v2';
   String _chatKey(String userId) => 'u_${userId}_chat_v2';
   String _aiMemKey(String userId) => 'u_${userId}_ai_memory_v1';
+  String _debtsKey(String userId) => 'u_${userId}_debts_v1';
+  String _recurringKey(String userId) => 'u_${userId}_recurring_v1';
+  String _pendingDelKey(String userId, String bucket) =>
+      'u_${userId}_pending_del_${bucket}_v1';
 
 
   bool getOnboardingSeen() => _storage.getBool(_kOnboardingSeen) ?? false;
@@ -91,6 +98,14 @@ class AppRepository {
 
   Future<void> setLastSyncedAt(DateTime time) =>
       _storage.setString(_kLastSyncedAt, time.toIso8601String());
+
+  String getPinHash() => _storage.getString(_kPinHash) ?? '';
+
+  bool get hasPinLock => getPinHash().isNotEmpty;
+
+  Future<void> setPinHash(String hash) => _storage.setString(_kPinHash, hash);
+
+  Future<void> clearPinHash() => _storage.remove(_kPinHash);
 
 
   List<StoredAccount> loadAccounts() {
@@ -248,11 +263,108 @@ class AppRepository {
     await _storage.remove(_aiMemKey(userId));
   }
 
+  // ==================== الديون والسلف ====================
+
+  List<DebtModel> loadDebts(String userId) {
+    final raw = _storage.getString(_debtsKey(userId));
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final list = jsonDecode(raw) as List;
+      return list
+          .whereType<Map>()
+          .map((m) => DebtModel.fromJson(Map<String, dynamic>.from(m)))
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> saveDebts(String userId, List<DebtModel> debts) async {
+    final encoded = jsonEncode(debts.map((d) => d.toJson()).toList());
+    await _storage.setString(_debtsKey(userId), encoded);
+  }
+
+  // ==================== العمليات المتكررة ====================
+
+  List<RecurringRule> loadRecurringRules(String userId) {
+    final raw = _storage.getString(_recurringKey(userId));
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final list = jsonDecode(raw) as List;
+      return list
+          .whereType<Map>()
+          .map((m) => RecurringRule.fromJson(Map<String, dynamic>.from(m)))
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> saveRecurringRules(
+    String userId,
+    List<RecurringRule> rules,
+  ) async {
+    final encoded = jsonEncode(rules.map((r) => r.toJson()).toList());
+    await _storage.setString(_recurringKey(userId), encoded);
+  }
+
+  // ==================== طابور الحذف الأوفلاين (Sync Tombstones) ====================
+
+  Set<String> loadPendingDeletes(String userId, String bucket) {
+    final raw = _storage.getString(_pendingDelKey(userId, bucket));
+    if (raw == null || raw.isEmpty) return <String>{};
+    try {
+      final list = jsonDecode(raw) as List;
+      return list.map((e) => e.toString()).toSet();
+    } catch (_) {
+      return <String>{};
+    }
+  }
+
+  Future<void> savePendingDeletes(
+    String userId,
+    String bucket,
+    Set<String> ids,
+  ) async {
+    if (ids.isEmpty) {
+      await _storage.remove(_pendingDelKey(userId, bucket));
+    } else {
+      await _storage.setString(
+        _pendingDelKey(userId, bucket),
+        jsonEncode(ids.toList()),
+      );
+    }
+  }
+
+  Future<void> addPendingDelete(String userId, String bucket, String id) async {
+    final ids = loadPendingDeletes(userId, bucket)..add(id);
+    await savePendingDeletes(userId, bucket, ids);
+  }
+
+  Future<void> removePendingDelete(
+    String userId,
+    String bucket,
+    String id,
+  ) async {
+    final ids = loadPendingDeletes(userId, bucket);
+    if (ids.remove(id)) {
+      await savePendingDeletes(userId, bucket, ids);
+    }
+  }
+
+  /// يتحقق إن كان لدى حساب الضيف بيانات فعلية قابلة للترحيل عند تسجيل حساب جديد.
+  bool hasGuestDataToMigrate() {
+    return loadTransactions('guest').isNotEmpty ||
+        loadDebts('guest').isNotEmpty ||
+        loadRecurringRules('guest').isNotEmpty ||
+        loadBudget('guest').hasBudget;
+  }
+
   // ==================== النسخ الاحتياطي والاستعادة ====================
 
   String exportUserBackupJson(String userId) {
     final payload = {
-      'version': 2,
+      'version': 3,
       'exportedAt': DateTime.now().toIso8601String(),
       'currency': getCurrencyCode(),
       'transactions':
@@ -260,6 +372,9 @@ class AppRepository {
       'budget': loadBudget(userId).toJson(),
       'categories':
           (loadCategories(userId) ?? []).map((c) => c.toJson()).toList(),
+      'debts': loadDebts(userId).map((d) => d.toJson()).toList(),
+      'recurringRules':
+          loadRecurringRules(userId).map((r) => r.toJson()).toList(),
     };
     return const JsonEncoder.withIndent('  ').convert(payload);
   }
@@ -293,6 +408,22 @@ class AppRepository {
         await saveCategories(userId, cats);
       }
 
+      if (map['debts'] is List) {
+        final debts = (map['debts'] as List)
+            .whereType<Map>()
+            .map((m) => DebtModel.fromJson(Map<String, dynamic>.from(m)))
+            .toList();
+        await saveDebts(userId, debts);
+      }
+
+      if (map['recurringRules'] is List) {
+        final rules = (map['recurringRules'] as List)
+            .whereType<Map>()
+            .map((m) => RecurringRule.fromJson(Map<String, dynamic>.from(m)))
+            .toList();
+        await saveRecurringRules(userId, rules);
+      }
+
       if (map['currency'] is String) {
         await setCurrencyCode(map['currency'] as String);
       }
@@ -308,5 +439,10 @@ class AppRepository {
     await _storage.remove(_budgetKey(userId));
     await _storage.remove(_chatKey(userId));
     await _storage.remove(_aiMemKey(userId));
+    await _storage.remove(_debtsKey(userId));
+    await _storage.remove(_recurringKey(userId));
+    for (final bucket in const ['tx', 'cat', 'debt', 'rec']) {
+      await _storage.remove(_pendingDelKey(userId, bucket));
+    }
   }
 }
